@@ -19,7 +19,7 @@ def _mock_health_check(base_url):
     """Add a mock health check response for the given base URL."""
     responses.add(
         responses.GET,
-        f"{base_url}/health-check",
+        f"{base_url}/health-check/",
         json=True,
         status=200,
     )
@@ -99,7 +99,7 @@ class TestConnectorInitialization:
 
         assert connector._is_initialized is True
         assert len(responses.calls) == 2
-        assert "/health-check" in responses.calls[0].request.url
+        assert responses.calls[0].request.url == "https://api.example.com/health-check/"
         assert "/query/whoami" in responses.calls[1].request.url
 
     @responses.activate
@@ -127,7 +127,7 @@ class TestConnectorInitialization:
 
         responses.add(
             responses.GET,
-            "https://api.example.com/health-check",
+            "https://api.example.com/health-check/",
             json={"detail": "Service unavailable."},
             status=503,
         )
@@ -145,7 +145,7 @@ class TestConnectorInitialization:
 
         responses.add(
             responses.GET,
-            "https://api.example.com/health-check",
+            "https://api.example.com/health-check/",
             json=False,
             status=200,
         )
@@ -163,7 +163,7 @@ class TestConnectorInitialization:
 
         responses.add(
             responses.GET,
-            "https://api.example.com/health-check",
+            "https://api.example.com/health-check/",
             body=requests.exceptions.ConnectionError("Connection refused"),
         )
 

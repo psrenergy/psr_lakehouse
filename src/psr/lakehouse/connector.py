@@ -117,8 +117,13 @@ class Connector:
             # from one whose client is too old to send one - the advice differs
             # entirely - and that is a fact about the session, not about each
             # query, so stating it once is enough.
+            # With the trailing slash: that is the route, and without it the
+            # server answers a 307 to the same path. Behind a load balancer the
+            # redirect can name http rather than https, and a client inside a
+            # VPC whose egress allows only 443 then hangs on port 80 until every
+            # retry has timed out.
             response = self._session.get(
-                f"{self._base_url}/health-check",
+                f"{self._base_url}/health-check/",
                 headers={"X-PSR-Lakehouse-Version": installed},
                 timeout=10,
             )
