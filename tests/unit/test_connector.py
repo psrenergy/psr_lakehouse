@@ -799,6 +799,18 @@ class TestScopedToken:
 
         assert self._sent() == ["Bearer psr_alice"] * 2
 
+    @responses.activate
+    def test_a_cookie_set_for_one_caller_never_goes_out_with_another(self, monkeypatch):
+        connector = self._server(monkeypatch)
+        responses.add(responses.GET, f"{self.URL}/query/schema", json={}, headers={"Set-Cookie": "session=alice"})
+
+        with connector.scoped_token("psr_alice"):
+            connector.get("/query/schema")
+        with connector.scoped_token("psr_bob"):
+            connector.get("/query/schema")
+
+        assert [call.request.headers.get("Cookie") for call in responses.calls] == [None, None]
+
     @pytest.mark.parametrize("token", [None, "", " ", "psr_a b", "psr_a\r\nX-Evil: 1", 42])
     @responses.activate
     def test_a_missing_or_malformed_token_is_refused_without_quoting_it(self, monkeypatch, token):

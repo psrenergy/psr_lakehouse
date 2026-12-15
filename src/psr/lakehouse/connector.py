@@ -6,6 +6,7 @@ import textwrap
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from http.cookiejar import DefaultCookiePolicy
 from importlib import metadata
 
 import requests
@@ -62,6 +63,9 @@ class Connector:
         )
         session.mount("https://", adapter)
         session.mount("http://", adapter)
+        # The API needs no cookie, and with scoped_token() one session serves
+        # several people: a cookie set for one would go out with the next.
+        session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
         return session
 
     def initialize(
