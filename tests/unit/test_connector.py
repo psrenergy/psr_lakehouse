@@ -569,3 +569,362 @@ class TestConnectorUsage:
                 "DcideCompiledCurve",
             ]
         ) == {"CLCEN": 2, "Dcide": 1, "ONS": 2}
+
+
+class TestScopedToken:
+    """A server acting for several people: no token of its own, each request on
+    the token of whoever it is for.
+
+    What must hold: a request goes out only inside scoped_token(), with that
+    block's token; concurrent callers never see each other's; and the default
+    mode, one token for the process, is untouched.
+    """
+
+    URL = "https://test-api.example.com"
+
+    def _server(self, monkeypatch):
+        """Initialize as the MCP server does, with a LAKEHOUSE_PAT around that must be ignored."""
+        from psr.lakehouse.connector import connector
+
+        monkeypatch.setenv("LAKEHOUSE_PAT", "psr_from_env")
+        _mock_health_check(self.URL)
+        connector.initialize(self.URL, require_scoped_token=True)
+        responses.calls.reset()
+        return connector
+
+    def _sent(self):
+        return [call.request.headers.get("Authorization") for call in responses.calls]
+
+    @responses.activate
+    def test_initialize_needs_no_token_and_holds_none(self, monkeypatch, capsys):
+        connector = self._server(monkeypatch)
+
+        assert connector._is_initialized
+        assert connector._pat is None
+        assert "Authorization" not in connector._session.headers
+        # No whoami probe: there is nobody to greet.
+        assert "Welcome" not in capsys.readouterr().err
+
+    @responses.activate
+    def test_nothing_goes_out_outside_a_scope(self, monkeypatch, capsys):
+        connector = self._server(monkeypatch)
+
+        for call in (
+            lambda: connector.get("/query/schema"),
+            lambda: connector.post("/query/", {}),
+            connector.whoami,
+            connector.usage,
+        ):
+            with pytest.raises(LakehouseAuthError, match="outside scoped_token"):
+                call()
+        assert len(responses.calls) == 0
+
+    @responses.activate
+    def test_a_scope_sends_its_token_and_nested_scopes_restore_the_outer_one(self, monkeypatch):
+        from psr.lakehouse.connector import _scoped_token
+
+        connector = self._server(monkeypatch)
+        responses.add(responses.GET, f"{self.URL}/query/schema", json={})
+        responses.add(responses.POST, f"{self.URL}/query/", json={})
+
+        with connector.scoped_token("psr_outer"):
+            with connector.scoped_token("psr_inner"):
+                connector.get("/query/schema")
+            connector.post("/query/", {})
+
+        assert self._sent() == ["Bearer psr_inner", "Bearer psr_outer"]
+        assert _scoped_token.get() is None
+
+    @responses.activate
+    def test_the_scope_ends_with_the_block_even_when_it_raises(self, monkeypatch):
+        connector = self._server(monkeypatch)
+
+        with pytest.raises(RuntimeError), connector.scoped_token("psr_alice"):
+            raise RuntimeError
+        with pytest.raises(LakehouseAuthError, match="outside scoped_token"):
+            connector.get("/query/schema")
+        assert len(responses.calls) == 0
+
+    @responses.activate
+    def test_concurrent_threads_each_send_their_own_token(self, monkeypatch):
+        """Both scopes are open before either request is built, and both
+        requests are in flight together."""
+        import contextvars
+        import threading
+
+        connector = self._server(monkeypatch)
+        both_scoped = threading.Barrier(2, timeout=5)
+        both_in_flight = threading.Barrier(2, timeout=5)
+        seen = {}
+
+        def answer(request):
+            both_in_flight.wait()
+            seen[request.url.rsplit("/", 1)[1]] = request.headers["Authorization"]
+            return 200, {}, "{}"
+
+        for who in ("psr_alice", "psr_bob"):
+            responses.add_callback(responses.GET, f"{self.URL}/query/{who}", callback=answer)
+
+        def caller(who):
+            with connector.scoped_token(who):
+                both_scoped.wait()
+                connector.get(f"/query/{who}")
+
+        threads = [
+            threading.Thread(target=contextvars.copy_context().run, args=(caller, who))
+            for who in ("psr_alice", "psr_bob")
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert seen == {"psr_alice": "Bearer psr_alice", "psr_bob": "Bearer psr_bob"}
+
+    @responses.activate
+    def test_concurrent_asyncio_tasks_each_send_their_own_token(self, monkeypatch):
+        import asyncio
+
+        connector = self._server(monkeypatch)
+        responses.add(responses.GET, f"{self.URL}/query/schema", json={})
+
+        async def caller(who, barrier):
+            with connector.scoped_token(who):
+                for _ in range(3):
+                    await barrier.wait()
+                    connector.get("/query/schema", params={"who": who})
+
+        async def main():
+            barrier = asyncio.Barrier(2)
+            await asyncio.gather(caller("psr_alice", barrier), caller("psr_bob", barrier))
+
+        asyncio.run(main())
+
+        sent = [(c.request.url.rsplit("=", 1)[1], c.request.headers["Authorization"]) for c in responses.calls]
+        assert len(sent) == 6
+        assert all(header == f"Bearer {who}" for who, header in sent)
+        # Interleaved, not one caller after the other.
+        assert {who for who, _ in sent[:2]} == {"psr_alice", "psr_bob"}
+
+    @pytest.mark.parametrize("scope_in_worker", [False, True])
+    @responses.activate
+    def test_anyio_worker_threads_each_send_their_own_token(self, monkeypatch, scope_in_worker):
+        """How an MCP server runs a tool: in anyio's thread pool, with the scope
+        opened around the hand-off or inside the worker. The pool's threads,
+        reused afterwards, keep nothing that lets an unscoped call through."""
+        anyio = pytest.importorskip("anyio")
+        import threading
+
+        connector = self._server(monkeypatch)
+        both_scoped = threading.Barrier(2, timeout=5)
+        both_in_flight = threading.Barrier(2, timeout=5)
+        seen = {}
+
+        def answer(request):
+            both_in_flight.wait()
+            seen[request.url.rsplit("/", 1)[1]] = request.headers["Authorization"]
+            return 200, {}, "{}"
+
+        for who in ("psr_alice", "psr_bob"):
+            responses.add_callback(responses.GET, f"{self.URL}/query/{who}", callback=answer)
+
+        def work(who):
+            if scope_in_worker:
+                with connector.scoped_token(who):
+                    both_scoped.wait()
+                    connector.get(f"/query/{who}")
+            else:
+                both_scoped.wait()
+                connector.get(f"/query/{who}")
+
+        async def caller(who):
+            if scope_in_worker:
+                await anyio.to_thread.run_sync(work, who)
+            else:
+                with connector.scoped_token(who):
+                    await anyio.to_thread.run_sync(work, who)
+
+        async def main():
+            async with anyio.create_task_group() as group:
+                group.start_soon(caller, "psr_alice")
+                group.start_soon(caller, "psr_bob")
+            with pytest.raises(LakehouseAuthError, match="outside scoped_token"):
+                await anyio.to_thread.run_sync(connector.get, "/query/schema")
+
+        anyio.run(main)
+
+        assert seen == {"psr_alice": "Bearer psr_alice", "psr_bob": "Bearer psr_bob"}
+        assert len(responses.calls) == 2
+
+    @responses.activate
+    def test_work_handed_to_a_plain_thread_pool_raises(self, monkeypatch):
+        """A ThreadPoolExecutor does not carry the scope; with no token of the
+        process's own to fall back to, the request is refused."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        connector = self._server(monkeypatch)
+
+        with connector.scoped_token("psr_alice"), ThreadPoolExecutor(1) as pool:
+            with pytest.raises(LakehouseAuthError, match="outside scoped_token"):
+                pool.submit(connector.get, "/query/schema").result()
+        assert len(responses.calls) == 0
+
+    @responses.activate
+    def test_whoami_and_usage_answer_for_the_scoped_token(self, monkeypatch, capsys):
+        """get_model_name() reads the table names from whoami(), so it must be
+        the plan of whoever the request is for, asked each time and never kept."""
+        connector = self._server(monkeypatch)
+        alice = {**IDENTITY, "full_name": "Alice", "email": "alice@example.com"}
+        _mock_whoami(self.URL, json=alice)
+
+        with connector.scoped_token("psr_alice"):
+            assert connector.whoami() == alice
+            connector.usage()
+
+        assert "Alice <alice@example.com>" in capsys.readouterr().out
+        assert self._sent() == ["Bearer psr_alice"] * 2
+        assert connector._identity is None
+
+    @responses.activate
+    def test_a_waited_out_429_retries_with_the_scoped_token(self, monkeypatch):
+        import time
+
+        connector = self._server(monkeypatch)
+        monkeypatch.setattr(time, "sleep", lambda seconds: None)
+        responses.add(responses.POST, f"{self.URL}/query/", headers={"Retry-After": "2"}, status=429)
+        responses.add(responses.POST, f"{self.URL}/query/", json={})
+
+        with connector.scoped_token("psr_alice"):
+            connector.post("/query/", {})
+
+        assert self._sent() == ["Bearer psr_alice"] * 2
+
+    @pytest.mark.parametrize("token", [None, "", " ", "psr_a b", "psr_a\r\nX-Evil: 1", 42])
+    @responses.activate
+    def test_a_missing_or_malformed_token_is_refused_without_quoting_it(self, monkeypatch, token):
+        connector = self._server(monkeypatch)
+
+        with pytest.raises(LakehouseAuthError, match="empty or malformed") as error, connector.scoped_token(token):
+            pass
+
+        assert "psr_a" not in str(error.value)
+
+    def test_scoped_token_needs_require_scoped_token(self):
+        """In the default mode the process's own token goes on every request;
+        a scope there would mix two people in one process."""
+        from psr.lakehouse.connector import connector
+
+        with pytest.raises(LakehouseError, match="require_scoped_token"), connector.scoped_token("psr_alice"):
+            pass
+
+    @responses.activate
+    def test_only_an_explicit_false_restores_the_default_mode(self, monkeypatch):
+        connector = self._server(monkeypatch)
+
+        _mock_health_check(self.URL)
+        connector.initialize(self.URL, pat="psr_explicit")
+        assert connector._require_scoped_token is True
+        assert connector._pat is None
+
+        responses.calls.reset()
+        _mock_whoami(self.URL)
+        connector.initialize(self.URL, pat="psr_explicit", require_scoped_token=False)
+        responses.add(responses.GET, f"{self.URL}/query/schema", json={})
+        connector.get("/query/schema")
+
+        # Health check, whoami probe, query.
+        assert self._sent() == ["Bearer psr_explicit"] * 3
+
+    def test_a_cognito_access_token_goes_only_in_the_bearer_header(self, monkeypatch, caplog):
+        """A real socket, so urllib3's own logging runs. A Cognito access token
+        is a JWT of 1-2 KB in base64url: accepted as is, sent as the Bearer
+        header and nowhere else, and kept out of the logs and of the message
+        and repr of the errors a 401, 403 or 500 become."""
+        import base64
+        import json
+        import logging
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        from psr.lakehouse.connector import connector
+
+        def segment(raw):
+            return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+        claims = {"sub": "0f6c", "cognito:groups": ["analysts"] * 40, "scope": "aws.cognito.signin.user.admin"}
+        jwt = ".".join(
+            [segment(b'{"kid":"abc","alg":"RS256"}'), segment(json.dumps(claims).encode()), segment(bytes(range(256)))]
+        )
+        assert 1024 < len(jwt) < 2048
+
+        received = []
+        statuses = iter([200, 401, 403, 500])
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                received.append((self.path, dict(self.headers), body))
+                status = next(statuses)
+                payload = json.dumps({"detail": "No active plan."} if status == 403 else {}).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+        monkeypatch.setattr(connector, "_base_url", f"http://127.0.0.1:{server.server_port}")
+        monkeypatch.setattr(connector, "_require_scoped_token", True)
+        connector._session = connector._create_session()
+        caplog.set_level(logging.DEBUG)
+
+        errors = []
+        try:
+            with connector.scoped_token(jwt):
+                connector.post("/query/", {"query_data": []})
+                for _ in range(3):
+                    with pytest.raises(LakehouseError) as error:
+                        connector.post("/query/", {"query_data": []})
+                    errors.append(error.value)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        for path, headers, body in received:
+            assert headers["Authorization"] == f"Bearer {jwt}"
+            others = {name: value for name, value in headers.items() if name != "Authorization"}
+            assert jwt not in path + json.dumps(others) + body.decode()
+        # A 401 is still a LakehouseAuthError, which is still a LakehouseError.
+        assert [type(e) for e in errors] == [LakehouseAuthError, LakehouseAuthError, LakehouseError]
+        assert "expired" in str(errors[0])
+        for e in errors:
+            assert jwt not in str(e) + repr(e)
+        assert any("urllib3" in record.name for record in caplog.records)
+        assert jwt not in caplog.text
+
+    @responses.activate
+    def test_a_failed_initialize_keeps_scoped_mode_through_the_automatic_retry(self, monkeypatch):
+        """The API is down when the server starts. The first request retries
+        initialize() on its own; it must stay in scoped mode rather than pick up
+        a LAKEHOUSE_PAT and send every caller's query as its owner."""
+        from psr.lakehouse.connector import connector
+
+        monkeypatch.setenv("LAKEHOUSE_PAT", "psr_from_env")
+        responses.add(responses.GET, f"{self.URL}/health-check/", status=500)
+        with pytest.raises(LakehouseError, match="Health check failed"):
+            connector.initialize(self.URL, require_scoped_token=True)
+        monkeypatch.setattr(connector, "_is_initialized", False)
+
+        responses.replace(responses.GET, f"{self.URL}/health-check/", json=True)
+        _mock_whoami(self.URL)
+        responses.add(responses.POST, f"{self.URL}/query/", json={})
+        with connector.scoped_token("psr_alice"):
+            connector.post("/query/", {})
+
+        assert responses.calls[-1].request.headers["Authorization"] == "Bearer psr_alice"
+        assert connector._require_scoped_token is True

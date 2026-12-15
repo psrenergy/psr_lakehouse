@@ -19,6 +19,7 @@ def setup_unit_test():
     connector._session = connector._create_session()
     connector._session.headers["Authorization"] = "Bearer psr_test_token"
     connector._identity = None
+    connector._require_scoped_token = False
 
     yield
 
