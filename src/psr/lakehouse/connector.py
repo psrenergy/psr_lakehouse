@@ -88,8 +88,8 @@ class Connector:
                 manager - is fine, because the traceback shows the expression
                 rather than its value.
             require_scoped_token: For a server acting for several people, each
-                with a token of their own. The process then has no token: `pat`
-                and LAKEHOUSE_PAT are not read, and a request made outside
+                with a token of their own. The process then has no token:
+                LAKEHOUSE_PAT is not read, and a request made outside
                 scoped_token() raises LakehouseAuthError before it is sent. It
                 stays on, through the automatic initialize() of a request too,
                 until a call passes False.
@@ -98,15 +98,19 @@ class Connector:
             LakehouseAuthError: If no token is configured without
                 require_scoped_token, if it is rejected, or if its owner holds
                 no active Lakehouse plan.
-            LakehouseError: If the API URL is missing or the API is unreachable.
+            LakehouseError: If the API URL is missing, the API is unreachable,
+                or `pat` is passed with require_scoped_token on.
         """
         # First, so that a failed initialize() does not leave requests going out
         # on a token from an earlier one.
         if require_scoped_token is not None:
             self._require_scoped_token = require_scoped_token
+        if self._require_scoped_token and pat:
+            raise LakehouseError("pat cannot be used with require_scoped_token: each request brings its own token.")
 
-        # Get base URL from parameter or environment variable
-        self._base_url = base_url or os.getenv("LAKEHOUSE_API_URL")
+        # The last URL is kept for the automatic initialize() of a request,
+        # which passes none.
+        self._base_url = base_url or os.getenv("LAKEHOUSE_API_URL") or getattr(self, "_base_url", None)
         if not self._base_url:
             raise LakehouseError(
                 "API base URL not provided. Set LAKEHOUSE_API_URL environment variable or pass base_url parameter."
@@ -171,7 +175,9 @@ class Connector:
         # Then the token, once, here. Without this the first failure of a bad
         # token is whichever fetch_dataframe happens to run first, which in a
         # notebook is often minutes of work later.
-        self._identity = self.get("/query/whoami", _skip_init_check=True)
+        # In an empty context, so that it checks the process's own token even
+        # when called inside a scoped_token() block.
+        self._identity = contextvars.Context().run(self.get, "/query/whoami", _skip_init_check=True)
         # Greeting the person by name is the shortest way to answer the two
         # questions a token raises - is it working, and whose is it. Reading
         # the wrong name here is how someone catches a stale LAKEHOUSE_PAT
@@ -192,9 +198,16 @@ class Connector:
                 client.fetch_dataframe(...)
 
         The token is held in a context variable, so concurrent threads and
-        asyncio tasks each see only their own, and blocks nest. asyncio tasks
-        and anyio's `to_thread` carry it along; a `threading.Thread` or a
-        `ThreadPoolExecutor` does not, so work handed to one raises.
+        asyncio tasks each see only their own, and blocks nest. asyncio tasks,
+        `asyncio.to_thread`, anyio's `to_thread` and
+        `contextvars.copy_context().run` carry it along. A `threading.Thread`
+        or a `ThreadPoolExecutor` does not, so work handed to one raises;
+        except on builds where threads inherit their creator's context
+        (free-threaded 3.14, or `-X thread_inherit_context=1`). There a pool
+        worker keeps the scope it was created in, and sends that person's
+        token for whoever uses it later: never hand scoped work to a
+        long-lived pool. Consume results inside the block, too: a generator
+        paused in it keeps the token for whoever resumes it.
 
         Raises:
             LakehouseError: If require_scoped_token is off.
@@ -211,17 +224,21 @@ class Connector:
         finally:
             _scoped_token.reset(reset)
 
+    def _scoped(self) -> bool:
+        """Whether requests go out on a scoped token rather than the process's."""
+        return self._require_scoped_token or _scoped_token.get() is not None
+
     def _auth_headers(self) -> dict | None:
-        """The Authorization for this request with require_scoped_token, None
-        otherwise, so that the session's own goes."""
-        if not self._require_scoped_token:
-            return None
+        """The block's Authorization inside scoped_token(), whatever the mode
+        is by then; None outside one, so that the session's own goes."""
         token = _scoped_token.get()
-        if token is None:
+        if token is not None:
+            return {"Authorization": f"Bearer {token}"}
+        if self._require_scoped_token:
             raise LakehouseAuthError(
                 "This request was made outside scoped_token() while require_scoped_token is on, so it was not sent."
             )
-        return {"Authorization": f"Bearer {token}"}
+        return None
 
     def whoami(self) -> dict:
         """Return who the token in effect belongs to, and the plan it carries.
@@ -236,7 +253,7 @@ class Connector:
         """
         if not self._is_initialized:
             self.initialize()
-        if self._require_scoped_token:
+        if self._scoped():
             return self.get("/query/whoami")
         return self._identity or {}
 
@@ -255,7 +272,7 @@ class Connector:
             self.initialize()
         identity = self.get("/query/whoami")
         # Held for whoami(), unless it belongs to whoever this request is for.
-        if not self._require_scoped_token:
+        if not self._scoped():
             self._identity = identity
         print(_format_usage(identity, self._base_url))
 
@@ -338,13 +355,12 @@ class Connector:
         away every page a fetch already holds. A spent weekly row quota is a 429
         too, but asks for days: it is returned at once, to be raised.
         """
-        for _ in range(3):
+        for attempt in range(4):
             response = self._session.request(method, url, headers=self._auth_headers(), **kwargs)
             retry_after = response.headers.get("Retry-After", "")
-            if response.status_code != 429 or not retry_after.isdigit() or int(retry_after) > 30:
+            if attempt == 3 or response.status_code != 429 or not retry_after.isdigit() or int(retry_after) > 30:
                 return response
             time.sleep(int(retry_after))
-        return self._session.request(method, url, headers=self._auth_headers(), **kwargs)
 
     def _http_error(self, error: requests.exceptions.HTTPError, url: str) -> LakehouseError:
         """Pick the exception class for an HTTP failure.
@@ -360,7 +376,7 @@ class Connector:
         # Auth failures say one thing and say it once. The status, the URL and
         # the server's own wording all describe the same problem, so repeating
         # them buries the sentence that says what to do about it.
-        if status_code == 401 and self._require_scoped_token:
+        if status_code == 401 and self._scoped():
             # Not "check LAKEHOUSE_PAT": the token came from whoever this
             # process acts for, not from its environment.
             return LakehouseAuthError("The scoped access token was rejected: it is invalid or has expired.")

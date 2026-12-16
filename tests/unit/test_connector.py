@@ -1,3 +1,4 @@
+import sys
 import time
 
 import pytest
@@ -84,9 +85,28 @@ class TestConnectorInitialization:
 
         connector = Connector.__new__(Connector)
         connector._is_initialized = False
+        monkeypatch.delattr(connector, "_base_url")
 
         with pytest.raises(LakehouseError, match="API base URL not provided"):
             connector.initialize()
+
+    @responses.activate
+    def test_a_failed_initialize_keeps_its_url_for_the_automatic_retry(self, monkeypatch):
+        """With no LAKEHOUSE_API_URL, the URL given to the call that failed is
+        the only one there is."""
+        monkeypatch.delenv("LAKEHOUSE_API_URL", raising=False)
+        connector = Connector.__new__(Connector)
+        url = "https://given-api.example.com"
+
+        responses.add(responses.GET, f"{url}/health-check/", status=500)
+        with pytest.raises(LakehouseError, match="Health check failed"):
+            connector.initialize(url)
+        connector._is_initialized = False
+
+        responses.replace(responses.GET, f"{url}/health-check/", json=True)
+        _mock_whoami(url)
+        responses.add(responses.GET, f"{url}/query/schema", json={})
+        assert connector.get("/query/schema") == {}
 
     @responses.activate
     def test_initialize_health_check_success(self):
@@ -756,6 +776,7 @@ class TestScopedToken:
         assert seen == {"psr_alice": "Bearer psr_alice", "psr_bob": "Bearer psr_bob"}
         assert len(responses.calls) == 2
 
+    @pytest.mark.skipif(getattr(sys.flags, "thread_inherit_context", 0), reason="threads inherit context")
     @responses.activate
     def test_work_handed_to_a_plain_thread_pool_raises(self, monkeypatch):
         """A ThreadPoolExecutor does not carry the scope; with no token of the
@@ -791,13 +812,15 @@ class TestScopedToken:
 
         connector = self._server(monkeypatch)
         monkeypatch.setattr(time, "sleep", lambda seconds: None)
-        responses.add(responses.POST, f"{self.URL}/query/", headers={"Retry-After": "2"}, status=429)
+        for _ in range(3):
+            responses.add(responses.POST, f"{self.URL}/query/", headers={"Retry-After": "2"}, status=429)
         responses.add(responses.POST, f"{self.URL}/query/", json={})
 
         with connector.scoped_token("psr_alice"):
             connector.post("/query/", {})
 
-        assert self._sent() == ["Bearer psr_alice"] * 2
+        # Three waits, then the last attempt, on the same token.
+        assert self._sent() == ["Bearer psr_alice"] * 4
 
     @responses.activate
     def test_a_cookie_set_for_one_caller_never_goes_out_with_another(self, monkeypatch):
@@ -829,12 +852,45 @@ class TestScopedToken:
         with pytest.raises(LakehouseError, match="require_scoped_token"), connector.scoped_token("psr_alice"):
             pass
 
+    @pytest.mark.parametrize("require_scoped_token", [True, None])
+    @responses.activate
+    def test_a_pat_with_scoped_mode_is_refused_rather_than_dropped(self, monkeypatch, require_scoped_token):
+        connector = self._server(monkeypatch)
+
+        with pytest.raises(LakehouseError, match="pat cannot be used"):
+            connector.initialize(self.URL, pat="psr_explicit", require_scoped_token=require_scoped_token)
+        assert connector._require_scoped_token is True
+        assert len(responses.calls) == 0
+
+    @responses.activate
+    def test_inside_a_block_its_token_wins_even_once_the_mode_is_off(self, monkeypatch):
+        connector = self._server(monkeypatch)
+        alice = {**IDENTITY, "full_name": "Alice"}
+        responses.add(responses.GET, f"{self.URL}/query/schema", json={})
+        _mock_startup(self.URL)  # the process's identity, for initialize()'s probe
+        _mock_whoami(self.URL, json=alice)  # then alice's, for whoami() in the block
+
+        with connector.scoped_token("psr_alice"):
+            # Its probe checks the new PAT, not the block's token.
+            connector.initialize(self.URL, pat="psr_process", require_scoped_token=False)
+            connector.get("/query/schema")
+            assert connector.whoami() == alice
+            responses.replace(responses.GET, f"{self.URL}/query/schema", status=401)
+            with pytest.raises(LakehouseAuthError, match="scoped access token was rejected"):
+                connector.get("/query/schema")
+        responses.replace(responses.GET, f"{self.URL}/query/schema", json={})
+        connector.get("/query/schema")
+
+        assert connector.whoami() == IDENTITY
+        # Health check and probe, then the block's three, then the process's.
+        assert self._sent() == ["Bearer psr_process"] * 2 + ["Bearer psr_alice"] * 3 + ["Bearer psr_process"]
+
     @responses.activate
     def test_only_an_explicit_false_restores_the_default_mode(self, monkeypatch):
         connector = self._server(monkeypatch)
 
         _mock_health_check(self.URL)
-        connector.initialize(self.URL, pat="psr_explicit")
+        connector.initialize(self.URL)
         assert connector._require_scoped_token is True
         assert connector._pat is None
 
