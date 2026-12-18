@@ -304,6 +304,107 @@ class Client:
 
         return df
 
+    def fetch_registry(self, source: str, kind: str, page_size: int = 10000, timeout: int = 600) -> pd.DataFrame:
+        """
+        Fetch the entities of one kind from a PSR registry, as they are now.
+
+        A registry (psr_ons_entity, psr_ons_identifier, psr_ons_label, psr_ons_relation) spreads an
+        entity over several tables and keeps every code and name it has had. This returns one row
+        per entity with its preferred name and its preferred code of each kind.
+
+        Args:
+            source: The registry, e.g. "ons" for the psr_ons_* tables
+            kind: The entity kind, e.g. "generator", "plant_set", "substation"
+            page_size: Number of records per page for API pagination (default: 10000)
+            timeout: Timeout in seconds for API requests (default: 600)
+
+        Returns:
+            pandas DataFrame sorted by `entity_id`, with columns `entity_id`, `name` and one column
+            per identifier kind the entities carry (e.g. `ons_id`, `ceg_core`); NaN where an
+            entity has none.
+        """
+        entity, label, identifier = (
+            get_model_name(f"psr_{source}_{table}") for table in ("entity", "label", "identifier")
+        )
+        df = self.fetch_dataframe_from_query(
+            {
+                "query_data": [f"{entity}.id", f"{label}.value", f"{identifier}.kind", f"{identifier}.value"],
+                "joins": [_preferred_join(label, f"{entity}.id"), _preferred_join(identifier, f"{entity}.id")],
+                "query_filters": [{"column": f"{entity}.kind", "value": kind.upper(), "operator": "="}],
+            },
+            page_size=page_size,
+            timeout=timeout,
+        ).rename(
+            columns={
+                f"{entity}.id": "entity_id",
+                f"{label}.value": "name",
+                f"{identifier}.kind": "identifier_kind",
+                f"{identifier}.value": "identifier",
+            }
+        )
+        # One row per entity and identifier kind: one column per kind instead.
+        codes = df.dropna(subset=["identifier_kind"]).pivot(
+            index="entity_id", columns="identifier_kind", values="identifier"
+        )
+        codes.columns = [str(column).lower() for column in codes.columns]
+        entities = df[["entity_id", "name"]].drop_duplicates("entity_id")
+        return entities.merge(codes, left_on="entity_id", right_index=True, how="left").sort_values(
+            "entity_id", ignore_index=True
+        )
+
+    def fetch_registry_relations(
+        self,
+        source: str,
+        kind: str,
+        current_only: bool = True,
+        page_size: int = 10000,
+        timeout: int = 600,
+    ) -> pd.DataFrame:
+        """
+        Fetch the links of one kind between the entities of a PSR registry, parent to child.
+
+        A chain such as plant -> set -> substation is one call per link, merged on entity ids:
+
+            members = client.fetch_registry_relations("ons", "plant_set_member")
+            connections = client.fetch_registry_relations("ons", "substation_plant_set")
+            members.merge(connections, left_on="parent_id", right_on="child_id", how="left",
+                          suffixes=("", "_substation"))
+
+        Args:
+            source: The registry, e.g. "ons" for the psr_ons_* tables
+            kind: The relation kind, e.g. "plant_set_member" (plant set -> generator); the
+                psr_ons_relation table description lists each kind's direction
+            current_only: If True (default), only the links the source still publishes. A
+                generator keeps a link to every set it has been in.
+            page_size: Number of records per page for API pagination (default: 10000)
+            timeout: Timeout in seconds for API requests (default: 600)
+
+        Returns:
+            pandas DataFrame with columns `parent_id`, `parent_name`, `child_id`, `child_name` and
+            `is_current`.
+        """
+        relation, label = (get_model_name(f"psr_{source}_{table}") for table in ("relation", "label"))
+        query_filters = [{"column": f"{relation}.kind", "value": kind.upper(), "operator": "="}]
+        if current_only:
+            query_filters.append({"column": f"{relation}.is_current", "value": "true", "operator": "="})
+
+        # A query reads each table once, so the names of the two ends take a query each.
+        def with_name_of(end: str, columns: list[str]) -> pd.DataFrame:
+            return self.fetch_dataframe_from_query(
+                {
+                    "query_data": [f"{relation}.{column}" for column in columns] + [f"{label}.value"],
+                    "joins": [_preferred_join(label, f"{relation}.{end}_id")],
+                    "query_filters": query_filters,
+                },
+                page_size=page_size,
+                timeout=timeout,
+            ).rename(columns={f"{relation}.{column}": column for column in columns} | {f"{label}.value": f"{end}_name"})
+
+        parents = with_name_of("parent", ["id", "parent_id", "child_id", "is_current"])
+        children = with_name_of("child", ["id"])
+        df = parents.merge(children, on="id", how="left")
+        return df[["parent_id", "parent_name", "child_id", "child_name", "is_current"]]
+
     def last_updated(self, table_name: str, since: str | date, until: str | date) -> pd.DataFrame:
         """
         List each day between `since` and `until` holding data in a table, with when it was last written.
@@ -489,6 +590,18 @@ class Client:
         """Get list of columns for a given table."""
         schema = self.get_schema(table_name)
         return list(schema.keys())
+
+
+def _preferred_join(model: str, entity_id_column: str) -> dict:
+    """Outer join a registry table's preferred row for each entity: its current name or code."""
+    return {
+        "join_model": model,
+        "is_outer_join": True,
+        "join_filters": [
+            {"column": entity_id_column, "value": f"{model}.entity_id", "operator": "="},
+            {"column": f"{model}.is_preferred", "value": "true", "operator": "="},
+        ],
+    }
 
 
 client = Client()
