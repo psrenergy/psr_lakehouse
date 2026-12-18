@@ -273,6 +273,48 @@ The ``json_body`` parameter accepts a dictionary with the following structure:
        ]
    })
 
+Registries
+----------
+
+A PSR registry (the ``psr_ons_*`` tables) spreads each entity over several tables
+(entity, identifier, label, relation) and keeps every code and name it has had. These
+two methods read one as it is now.
+
+fetch_registry()
+~~~~~~~~~~~~~~~~
+
+.. code-block:: python
+
+   def fetch_registry(source: str, kind: str, page_size: int = 10000, timeout: int = 600) -> pd.DataFrame
+
+One row per entity of ``kind`` (e.g. ``"generator"``, ``"plant_set"``, ``"substation"``):
+``entity_id``, its preferred ``name``, and one column per code kind it carries (e.g.
+``ons_id``, ``ceg_core``).
+
+.. code-block:: python
+
+   generators = client.fetch_registry("ons", "generator")
+
+fetch_registry_relations()
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: python
+
+   def fetch_registry_relations(
+       source: str, kind: str, current_only: bool = True, page_size: int = 10000, timeout: int = 600
+   ) -> pd.DataFrame
+
+The links of ``kind`` (e.g. ``"plant_set_member"``: plant set -> generator), as ``parent_id``,
+``parent_name``, ``child_id``, ``child_name`` and ``is_current``. ``current_only=False`` also
+returns the links the source no longer publishes. A chain is one call per link, merged on ids:
+
+.. code-block:: python
+
+   # Each generator's plant set, and the substation that set connects to
+   members = client.fetch_registry_relations("ons", "plant_set_member")
+   connections = client.fetch_registry_relations("ons", "substation_plant_set")
+   members.merge(connections, left_on="parent_id", right_on="child_id", how="left", suffixes=("", "_substation"))
+
 Change Tracking
 ---------------
 

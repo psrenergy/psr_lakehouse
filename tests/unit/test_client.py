@@ -1438,3 +1438,157 @@ class TestLastUpdated:
     def test_last_updated_since_after_until_raises(self):
         with pytest.raises(LakehouseError, match="after 'until'"):
             psr.lakehouse.client.last_updated("ons_power_plant_hourly_generation", "2025-10-31", "2025-10-01")
+
+
+class TestFetchRegistry:
+    @responses.activate
+    def test_fetch_registry_returns_one_row_per_entity_with_its_codes(self):
+        import json
+
+        mock_data = [
+            {
+                "PSRONSEntity.id": 2,
+                "PSRONSLabel.value": "BORGO",
+                "PSRONSIdentifier.kind": "ONS_ID",
+                "PSRONSIdentifier.value": "BAUEBR",
+            },
+            {
+                "PSRONSEntity.id": 2,
+                "PSRONSLabel.value": "BORGO",
+                "PSRONSIdentifier.kind": "CEG_CORE",
+                "PSRONSIdentifier.value": "030837",
+            },
+            {
+                "PSRONSEntity.id": 1,
+                "PSRONSLabel.value": "SAO DOMINGOS III",
+                "PSRONSIdentifier.kind": "ONS_ID",
+                "PSRONSIdentifier.value": "RNSDO3",
+            },
+            # An entity with no preferred code: the outer join leaves its identifier columns empty.
+            {
+                "PSRONSEntity.id": 3,
+                "PSRONSLabel.value": None,
+                "PSRONSIdentifier.kind": None,
+                "PSRONSIdentifier.value": None,
+            },
+        ]
+        responses.add(
+            responses.POST, "https://test-api.example.com/query/", json=make_query_response(mock_data), status=200
+        )
+
+        df = psr.lakehouse.client.fetch_registry("ons", "generator")
+
+        body = json.loads(responses.calls[0].request.body)
+        assert body["query_filters"] == [{"column": "PSRONSEntity.kind", "value": "GENERATOR", "operator": "="}]
+        assert [join["join_model"] for join in body["joins"]] == ["PSRONSLabel", "PSRONSIdentifier"]
+        assert all(join["is_outer_join"] for join in body["joins"])
+        assert {"column": "PSRONSLabel.is_preferred", "value": "true", "operator": "="} in body["joins"][0][
+            "join_filters"
+        ]
+
+        assert list(df.columns) == ["entity_id", "name", "ceg_core", "ons_id"]
+        assert df["entity_id"].tolist() == [1, 2, 3]
+        assert df.loc[1].to_dict() == {"entity_id": 2, "name": "BORGO", "ceg_core": "030837", "ons_id": "BAUEBR"}
+        assert pd.isna(df.loc[0, "ceg_core"]) and pd.isna(df.loc[2, "ons_id"])
+
+    @responses.activate
+    def test_fetch_registry_with_no_entities_is_empty(self):
+        responses.add(
+            responses.POST,
+            "https://test-api.example.com/query/",
+            json={
+                "data": {
+                    "columns": [
+                        "PSRONSEntity.id",
+                        "PSRONSLabel.value",
+                        "PSRONSIdentifier.kind",
+                        "PSRONSIdentifier.value",
+                    ],
+                    "rows": [],
+                },
+                "pagination": {"has_next": False},
+            },
+            status=200,
+        )
+
+        df = psr.lakehouse.client.fetch_registry("ons", "company")
+
+        assert df.empty and list(df.columns) == ["entity_id", "name"]
+
+    @responses.activate
+    def test_fetch_registry_relations_names_both_ends(self):
+        import json
+
+        parents = [
+            {
+                "PSRONSRelation.id": 10,
+                "PSRONSRelation.parent_id": 100,
+                "PSRONSRelation.child_id": 1,
+                "PSRONSRelation.is_current": True,
+                "PSRONSLabel.value": "CJU_BAECLA",
+            },
+            {
+                "PSRONSRelation.id": 11,
+                "PSRONSRelation.parent_id": 100,
+                "PSRONSRelation.child_id": 2,
+                "PSRONSRelation.is_current": True,
+                "PSRONSLabel.value": "CJU_BAECLA",
+            },
+        ]
+        children = [
+            {"PSRONSRelation.id": 11, "PSRONSLabel.value": "BORGO"},
+            {"PSRONSRelation.id": 10, "PSRONSLabel.value": "SAO DOMINGOS III"},
+        ]
+        for data in (parents, children):
+            responses.add(
+                responses.POST, "https://test-api.example.com/query/", json=make_query_response(data), status=200
+            )
+
+        df = psr.lakehouse.client.fetch_registry_relations("ons", "plant_set_member")
+
+        parent_body, child_body = (json.loads(call.request.body) for call in responses.calls)
+        assert parent_body["query_filters"] == [
+            {"column": "PSRONSRelation.kind", "value": "PLANT_SET_MEMBER", "operator": "="},
+            {"column": "PSRONSRelation.is_current", "value": "true", "operator": "="},
+        ]
+        assert parent_body["joins"][0]["join_filters"][0]["column"] == "PSRONSRelation.parent_id"
+        assert child_body["joins"][0]["join_filters"][0]["column"] == "PSRONSRelation.child_id"
+        assert child_body["query_filters"] == parent_body["query_filters"]
+
+        assert df.to_dict("records") == [
+            {
+                "parent_id": 100,
+                "parent_name": "CJU_BAECLA",
+                "child_id": 1,
+                "child_name": "SAO DOMINGOS III",
+                "is_current": True,
+            },
+            {"parent_id": 100, "parent_name": "CJU_BAECLA", "child_id": 2, "child_name": "BORGO", "is_current": True},
+        ]
+
+    @responses.activate
+    def test_fetch_registry_relations_with_history_does_not_filter_on_is_current(self):
+        import json
+
+        for columns in (
+            ["PSRONSRelation.id", "PSRONSRelation.parent_id", "PSRONSRelation.child_id", "PSRONSRelation.is_current"],
+            ["PSRONSRelation.id"],
+        ):
+            responses.add(
+                responses.POST,
+                "https://test-api.example.com/query/",
+                json={
+                    "data": {"columns": [*columns, "PSRONSLabel.value"], "rows": []},
+                    "pagination": {"has_next": False},
+                },
+                status=200,
+            )
+
+        df = psr.lakehouse.client.fetch_registry_relations("ons", "plant_set_member", current_only=False)
+
+        assert df.empty and list(df.columns) == ["parent_id", "parent_name", "child_id", "child_name", "is_current"]
+
+        body = json.loads(responses.calls[0].request.body)
+        assert body["query_filters"] == [
+            {"column": "PSRONSRelation.kind", "value": "PLANT_SET_MEMBER", "operator": "="}
+        ]
