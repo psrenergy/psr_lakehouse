@@ -304,106 +304,94 @@ class Client:
 
         return df
 
-    def fetch_registry(self, source: str, kind: str, page_size: int = 10000, timeout: int = 600) -> pd.DataFrame:
+    def fetch_registry(
+        self, source: str, current_relations_only: bool = True, page_size: int = 10000, timeout: int = 600
+    ) -> "Registry":
         """
-        Fetch the entities of one kind from a PSR registry, as they are now.
+        Load a PSR registry: its entities, their names, every code they have had and the relations between them.
 
-        A registry (psr_ons_entity, psr_ons_identifier, psr_ons_label, psr_ons_relation) spreads an
-        entity over several tables and keeps every code and name it has had. This returns one row
-        per entity with its preferred name and its preferred code of each kind.
+        A registry (psr_ons_entity, psr_ons_identifier, psr_ons_label, psr_ons_relation) is a graph:
+        generators, plant sets, substations, companies... and the relations between them. This loads
+        it whole in two queries (about 46k rows for the ONS), so everything after is local:
+
+            reg = client.fetch_registry("ons")
+            reg.list_entity_kinds()                       # "generator", "plant_set", ...
+            generators = reg.get_entities("generator")   # one row per generator, with its codes
+            reg.get_relations(generators.entity_id, "plant_set_member")   # each generator's plant set
+            reg.fetch_names(1234)                                        # every name it has had (a query)
+
+        For a one-off lookup, query a table instead, e.g.
+        fetch_dataframe("psr_ons_identifier", filters={"value": "PRIT60"}).
 
         Args:
-            source: The registry, e.g. "ons" for the psr_ons_* tables
-            kind: The entity kind, e.g. "generator", "plant_set", "substation"
+            source: The registry, e.g. "ons" for the psr_ons_* tables. list_registries() lists them.
+            current_relations_only: If True (default), only the relations the source still
+                publishes; a generator keeps a relation to every set it has been in. Codes are
+                always loaded in full, old ones too; old names come from Registry.fetch_names().
             page_size: Number of records per page for API pagination (default: 10000)
             timeout: Timeout in seconds for API requests (default: 600)
 
         Returns:
-            pandas DataFrame sorted by `entity_id`, with columns `entity_id`, `name` and one column
-            per identifier kind the entities carry (e.g. `ons_id`, `ceg_core`); NaN where an
-            entity has none.
+            Registry
         """
         entity, label, identifier = (
             get_model_name(f"psr_{source}_{table}") for table in ("entity", "label", "identifier")
         )
+        # One row per code an entity has carried, old ones too; an entity with none keeps one row.
         df = self.fetch_dataframe_from_query(
             {
-                "query_data": [f"{entity}.id", f"{label}.value", f"{identifier}.kind", f"{identifier}.value"],
-                "joins": [_preferred_join(label, f"{entity}.id"), _preferred_join(identifier, f"{entity}.id")],
-                "query_filters": [{"column": f"{entity}.kind", "value": kind.upper(), "operator": "="}],
+                "query_data": [
+                    f"{entity}.id",
+                    f"{entity}.kind",
+                    f"{label}.value",
+                    f"{identifier}.kind",
+                    f"{identifier}.value",
+                    f"{identifier}.is_preferred",
+                ],
+                "joins": [
+                    _preferred_join(label, f"{entity}.id"),
+                    {
+                        "join_model": identifier,
+                        "is_outer_join": True,
+                        "join_filters": [
+                            {"column": f"{entity}.id", "value": f"{identifier}.entity_id", "operator": "="}
+                        ],
+                    },
+                ],
             },
             page_size=page_size,
             timeout=timeout,
         ).rename(
             columns={
                 f"{entity}.id": "entity_id",
+                f"{entity}.kind": "entity_kind",
                 f"{label}.value": "name",
                 f"{identifier}.kind": "identifier_kind",
                 f"{identifier}.value": "identifier",
+                f"{identifier}.is_preferred": "is_preferred",
             }
         )
-        # One row per entity and identifier kind: one column per kind instead.
-        codes = df.dropna(subset=["identifier_kind"]).pivot(
-            index="entity_id", columns="identifier_kind", values="identifier"
+        # Kinds in lower case, the way get_entities() and get_relations() take them.
+        df["entity_kind"] = df["entity_kind"].str.lower()
+        df["identifier_kind"] = df["identifier_kind"].str.lower()
+        entities = (
+            df[["entity_id", "entity_kind", "name"]]
+            .drop_duplicates("entity_id")
+            .sort_values("entity_id", ignore_index=True)
         )
-        codes.columns = [str(column).lower() for column in codes.columns]
-        entities = df[["entity_id", "name"]].drop_duplicates("entity_id")
-        return entities.merge(codes, left_on="entity_id", right_index=True, how="left").sort_values(
-            "entity_id", ignore_index=True
+        identifiers = df.dropna(subset=["identifier"]).astype({"is_preferred": bool}).reset_index(drop=True)
+
+        relations = self.fetch_dataframe(
+            f"psr_{source}_relation",
+            data_columns=["kind", "parent_id", "child_id", "is_current"],
+            filters={"is_current": "true"} if current_relations_only else None,
+            page_size=page_size,
+            timeout=timeout,
         )
-
-    def fetch_registry_relations(
-        self,
-        source: str,
-        kind: str,
-        current_only: bool = True,
-        page_size: int = 10000,
-        timeout: int = 600,
-    ) -> pd.DataFrame:
-        """
-        Fetch the links of one kind between the entities of a PSR registry, parent to child.
-
-        A chain such as plant -> set -> substation is one call per link, merged on entity ids:
-
-            members = client.fetch_registry_relations("ons", "plant_set_member")
-            connections = client.fetch_registry_relations("ons", "substation_plant_set")
-            members.merge(connections, left_on="parent_id", right_on="child_id", how="left",
-                          suffixes=("", "_substation"))
-
-        Args:
-            source: The registry, e.g. "ons" for the psr_ons_* tables
-            kind: The relation kind, e.g. "plant_set_member" (plant set -> generator); the
-                psr_ons_relation table description lists each kind's direction
-            current_only: If True (default), only the links the source still publishes. A
-                generator keeps a link to every set it has been in.
-            page_size: Number of records per page for API pagination (default: 10000)
-            timeout: Timeout in seconds for API requests (default: 600)
-
-        Returns:
-            pandas DataFrame with columns `parent_id`, `parent_name`, `child_id`, `child_name` and
-            `is_current`.
-        """
-        relation, label = (get_model_name(f"psr_{source}_{table}") for table in ("relation", "label"))
-        query_filters = [{"column": f"{relation}.kind", "value": kind.upper(), "operator": "="}]
-        if current_only:
-            query_filters.append({"column": f"{relation}.is_current", "value": "true", "operator": "="})
-
-        # A query reads each table once, so the names of the two ends take a query each.
-        def with_name_of(end: str, columns: list[str]) -> pd.DataFrame:
-            return self.fetch_dataframe_from_query(
-                {
-                    "query_data": [f"{relation}.{column}" for column in columns] + [f"{label}.value"],
-                    "joins": [_preferred_join(label, f"{relation}.{end}_id")],
-                    "query_filters": query_filters,
-                },
-                page_size=page_size,
-                timeout=timeout,
-            ).rename(columns={f"{relation}.{column}": column for column in columns} | {f"{label}.value": f"{end}_name"})
-
-        parents = with_name_of("parent", ["id", "parent_id", "child_id", "is_current"])
-        children = with_name_of("child", ["id"])
-        df = parents.merge(children, on="id", how="left")
-        return df[["parent_id", "parent_name", "child_id", "child_name", "is_current"]]
+        relations.columns = [column.split(".")[-1] for column in relations.columns]
+        relations = relations.rename(columns={"kind": "relation_kind"})
+        relations["relation_kind"] = relations["relation_kind"].str.lower()
+        return Registry(source, entities, identifiers, relations)
 
     def last_updated(self, table_name: str, since: str | date, until: str | date) -> pd.DataFrame:
         """
@@ -586,10 +574,143 @@ class Client:
 
         return sorted(table_names)
 
+    def list_registries(self) -> list[str]:
+        """List the registries fetch_registry() can load, e.g. ["ons"]: one per psr_<source>_entity table."""
+        return sorted(m[1].lower() for table in self.list_tables() if (m := re.fullmatch(r"PSR([A-Z]+)Entity", table)))
+
     def get_table_columns(self, table_name: str) -> list[str]:
         """Get list of columns for a given table."""
         schema = self.get_schema(table_name)
         return list(schema.keys())
+
+
+class Registry:
+    """
+    A PSR registry as it is now, loaded whole by Client.fetch_registry. Everything here is local
+    except fetch_names(), which queries the API.
+
+    Attributes:
+        identifier_table: One row per code an entity has carried: `entity_id`, `entity_kind`,
+            `name`, `identifier_kind`, `identifier` and `is_preferred` (the code the entity goes by
+            now). A code may belong to several entities: a CEG shared by two generators, or an
+            ons_id shared by a generator and its reservoir.
+        relation_table: One row per relation: `relation_kind`, `parent_id`, `child_id` and
+            `is_current`.
+    """
+
+    def __init__(
+        self, source: str, entities: pd.DataFrame, identifier_table: pd.DataFrame, relation_table: pd.DataFrame
+    ):
+        self._source = source
+        self._entities = entities
+        self.identifier_table = identifier_table
+        self.relation_table = relation_table
+
+    def list_entity_kinds(self) -> list[str]:
+        """The entity kinds this registry holds (e.g. "generator", "plant_set"): what get_entities() takes."""
+        return sorted(self._entities["entity_kind"].dropna().unique())
+
+    def list_relation_kinds(self) -> list[str]:
+        """The relation kinds this registry holds (e.g. "plant_set_member", "owner"): what
+        get_relations() takes. The psr_ons_relation table description gives each one's direction."""
+        return sorted(self.relation_table["relation_kind"].dropna().unique())
+
+    def list_identifier_kinds(self) -> list[str]:
+        """The kinds of code this registry holds (e.g. "ons_id", "ceg_core"): the code columns of get_entities()."""
+        return sorted(self.identifier_table["identifier_kind"].dropna().unique())
+
+    def get_entities(self, entity_kind: str | None = None) -> pd.DataFrame:
+        """
+        The entities of one kind (e.g. "generator"), or all of them, one row each, sorted by
+        `entity_id`: `entity_id`, `entity_kind`, `name` and one column per kind of code they go by
+        now (e.g. `ons_id`, `ceg_core`; NaN where an entity has none).
+        """
+        entities = self._entities
+        if entity_kind is not None:
+            entities = entities[entities["entity_kind"] == _known(entity_kind, self.list_entity_kinds(), "entity")]
+        identifiers = self.identifier_table
+        preferred = identifiers[identifiers["is_preferred"] & identifiers["entity_id"].isin(entities["entity_id"])]
+        codes = preferred.pivot(index="entity_id", columns="identifier_kind", values="identifier")
+        codes.columns.name = None
+        return entities.merge(codes, left_on="entity_id", right_index=True, how="left").sort_values(
+            "entity_id", ignore_index=True
+        )
+
+    def get_relations(self, entity_id, relation_kind: str | None = None) -> pd.DataFrame:
+        """
+        The relations of one entity or several (an id, a list or a Series of ids), of one kind
+        (e.g. "plant_set_member") or all of them, seen from the entity.
+
+        Returns a DataFrame with `entity_id`, `relation_kind`, `role` ("child" where the entity is
+        the relation's child, as a generator in its plant set; "parent" where it is the parent, as
+        a generator over its units), `related_id`, `related_entity_kind`, `related_name` and
+        `is_current`.
+        """
+        ids = pd.Series(entity_id)
+        relations = self.relation_table
+        if relation_kind is not None:
+            relations = relations[
+                relations["relation_kind"] == _known(relation_kind, self.list_relation_kinds(), "relation")
+            ]
+        as_child = relations[relations["child_id"].isin(ids)].rename(
+            columns={"child_id": "entity_id", "parent_id": "related_id"}
+        )
+        as_parent = relations[relations["parent_id"].isin(ids)].rename(
+            columns={"parent_id": "entity_id", "child_id": "related_id"}
+        )
+        related = self._entities.rename(
+            columns={"entity_id": "related_id", "entity_kind": "related_entity_kind", "name": "related_name"}
+        )
+        found = pd.concat([as_child.assign(role="child"), as_parent.assign(role="parent")], ignore_index=True)
+        found = found.merge(related, on="related_id", how="left")
+        columns = [
+            "entity_id",
+            "relation_kind",
+            "role",
+            "related_id",
+            "related_entity_kind",
+            "related_name",
+            "is_current",
+        ]
+        return found[columns].sort_values(["entity_id", "relation_kind", "related_id"], ignore_index=True)
+
+    def fetch_names(self, entity_id) -> pd.DataFrame:
+        """
+        Every name one entity or several (an id, a list or a Series of ids) has been published
+        under, queried from the API: `entity_id`, `entity_kind`, `name` and `is_preferred` (the
+        name it goes by now, listed first). The registry keeps no dates, so older names are in no
+        particular order.
+        """
+        columns = ["entity_id", "entity_kind", "name", "is_preferred"]
+        ids = pd.Series(entity_id).drop_duplicates()
+        if ids.empty:
+            return pd.DataFrame(columns=columns)
+        names = Client().fetch_dataframe(
+            f"psr_{self._source}_label",
+            data_columns=["entity_id", "value", "is_preferred"],
+            # The server's 'in' takes at most 1000 values: past that, read every name (one query) and filter here.
+            filters={"entity_id": ids.tolist()} if len(ids) <= 1000 else None,
+        )
+        names.columns = [column.split(".")[-1] for column in names.columns]
+        names = names[names["entity_id"].isin(ids)]
+        names = names.rename(columns={"value": "name"}).merge(
+            self._entities[["entity_id", "entity_kind"]], on="entity_id"
+        )
+        return names[columns].sort_values(["entity_id", "is_preferred"], ascending=[True, False], ignore_index=True)
+
+    def __repr__(self) -> str:
+        counts = self._entities["entity_kind"].value_counts().sort_index()
+        entities = ", ".join(f"{kind}: {count}" for kind, count in counts.items())
+        return f"Registry({len(self._entities)} entities ({entities}); {len(self.relation_table)} relations)"
+
+
+def _known(kind: str, known: list[str], what: str) -> str:
+    """The kind in lower case, or an error listing the ones the registry holds."""
+    if kind.lower() not in known:
+        raise LakehouseError(
+            f"No {what} kind {kind!r} in this registry. list_{what}_kinds() gives the ones it holds: {', '.join(known)}."
+        )
+    return kind.lower()
 
 
 def _preferred_join(model: str, entity_id_column: str) -> dict:

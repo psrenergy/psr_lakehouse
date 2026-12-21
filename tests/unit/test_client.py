@@ -1330,6 +1330,20 @@ class TestSchemaEndpoints:
         assert "ONSEnergyLoadDaily" in tables
 
     @responses.activate
+    def test_list_registries(self):
+        """One registry per PSR<SOURCE>Entity table; other PSR tables are not registries."""
+        table = {"type": "object", "properties": {"id": {"type": "integer"}}}
+        names = ["PSRONSEntity", "PSRONSRelation", "PSRANEELEntity", "PSRPowerPlantModulationMonthly", "ONSReservoir"]
+        responses.add(
+            responses.GET,
+            "https://test-api.example.com/openapi.json",
+            json={"components": {"schemas": dict.fromkeys(names, table)}},
+            status=200,
+        )
+
+        assert psr.lakehouse.client.list_registries() == ["aneel", "ons"]
+
+    @responses.activate
     def test_get_table_columns(self):
         """Test getting column names for a table as a list."""
 
@@ -1440,155 +1454,251 @@ class TestLastUpdated:
             psr.lakehouse.client.last_updated("ons_power_plant_hourly_generation", "2025-10-31", "2025-10-01")
 
 
+ENTITY_COLUMNS = [
+    "PSRONSEntity.id",
+    "PSRONSEntity.kind",
+    "PSRONSLabel.value",
+    "PSRONSIdentifier.kind",
+    "PSRONSIdentifier.value",
+    "PSRONSIdentifier.is_preferred",
+]
+LABEL_COLUMNS = ["PSRONSLabel.entity_id", "PSRONSLabel.value", "PSRONSLabel.is_preferred"]
+RELATION_COLUMNS = [
+    "PSRONSRelation.kind",
+    "PSRONSRelation.parent_id",
+    "PSRONSRelation.child_id",
+    "PSRONSRelation.is_current",
+]
+
+
+def add_columnar_response(columns, rows):
+    responses.add(
+        responses.POST,
+        "https://test-api.example.com/query/",
+        json={"data": {"columns": columns, "rows": rows}, "pagination": {"has_next": False}},
+        status=200,
+    )
+
+
+def load_registry(**kwargs):
+    add_columnar_response(
+        ENTITY_COLUMNS,
+        [
+            [1, "GENERATOR", "SAO DOMINGOS III", "ONS_ID", "RNSDO3", True],
+            [1, "GENERATOR", "SAO DOMINGOS III", "CEG_CORE", "050098", True],
+            [2, "GENERATOR", "BORGO", "ONS_ID", "BAUEBR", True],
+            # An old code: searchable, but not one of the entity's code columns.
+            [2, "GENERATOR", "BORGO", "ONS_ID", "BAUEB0", False],
+            # A CEG two generators share.
+            [2, "GENERATOR", "BORGO", "CEG_CORE", "050098", True],
+            [100, "PLANT_SET", "CJU_BAECLA", "ONS_ID", "CJU_BAECLA", True],
+            # No code: kept as an entity, absent from identifiers.
+            [200, "COMPANY", "CHESF", None, None, None],
+            [300, "GENERATOR_UNIT", "UG 1", None, None, None],
+            [500, "SUBSTATION", "SE CAMPO FORMOSO", None, None, None],
+        ],
+    )
+    add_columnar_response(
+        RELATION_COLUMNS,
+        [
+            ["PLANT_SET_MEMBER", 100, 1, True],
+            ["PLANT_SET_MEMBER", 100, 2, True],
+            ["OWNER", 200, 1, True],
+            ["GENERATOR_GENERATOR_UNIT", 1, 300, True],
+            ["SUBSTATION_PLANT_SET", 500, 100, True],
+        ],
+    )
+    return psr.lakehouse.client.fetch_registry("ons", **kwargs)
+
+
 class TestFetchRegistry:
     @responses.activate
-    def test_fetch_registry_returns_one_row_per_entity_with_its_codes(self):
+    def test_fetch_registry_loads_the_registry_in_two_queries(self):
         import json
 
-        mock_data = [
-            {
-                "PSRONSEntity.id": 2,
-                "PSRONSLabel.value": "BORGO",
-                "PSRONSIdentifier.kind": "ONS_ID",
-                "PSRONSIdentifier.value": "BAUEBR",
-            },
-            {
-                "PSRONSEntity.id": 2,
-                "PSRONSLabel.value": "BORGO",
-                "PSRONSIdentifier.kind": "CEG_CORE",
-                "PSRONSIdentifier.value": "030837",
-            },
-            {
-                "PSRONSEntity.id": 1,
-                "PSRONSLabel.value": "SAO DOMINGOS III",
-                "PSRONSIdentifier.kind": "ONS_ID",
-                "PSRONSIdentifier.value": "RNSDO3",
-            },
-            # An entity with no preferred code: the outer join leaves its identifier columns empty.
-            {
-                "PSRONSEntity.id": 3,
-                "PSRONSLabel.value": None,
-                "PSRONSIdentifier.kind": None,
-                "PSRONSIdentifier.value": None,
-            },
+        registry = load_registry()
+
+        entity_body, relation_body = (json.loads(call.request.body) for call in responses.calls)
+        assert "query_filters" not in entity_body
+        label_join, identifier_join = entity_body["joins"]
+        assert label_join["join_model"] == "PSRONSLabel" and label_join["is_outer_join"]
+        assert {"column": "PSRONSLabel.is_preferred", "value": "true", "operator": "="} in label_join["join_filters"]
+        # Every code, not only the preferred one, so an old code still resolves.
+        assert identifier_join == {
+            "join_model": "PSRONSIdentifier",
+            "is_outer_join": True,
+            "join_filters": [{"column": "PSRONSEntity.id", "value": "PSRONSIdentifier.entity_id", "operator": "="}],
+        }
+        assert relation_body["query_data"] == RELATION_COLUMNS
+        assert relation_body["query_filters"] == [
+            {"column": "PSRONSRelation.is_current", "value": "true", "operator": "="}
         ]
-        responses.add(
-            responses.POST, "https://test-api.example.com/query/", json=make_query_response(mock_data), status=200
+
+        assert registry.list_entity_kinds() == ["company", "generator", "generator_unit", "plant_set", "substation"]
+        assert registry.list_relation_kinds() == [
+            "generator_generator_unit",
+            "owner",
+            "plant_set_member",
+            "substation_plant_set",
+        ]
+        assert registry.list_identifier_kinds() == ["ceg_core", "ons_id"]
+        assert repr(registry) == (
+            "Registry(6 entities (company: 1, generator: 2, generator_unit: 1, plant_set: 1, substation: 1); 5 relations)"
         )
-
-        df = psr.lakehouse.client.fetch_registry("ons", "generator")
-
-        body = json.loads(responses.calls[0].request.body)
-        assert body["query_filters"] == [{"column": "PSRONSEntity.kind", "value": "GENERATOR", "operator": "="}]
-        assert [join["join_model"] for join in body["joins"]] == ["PSRONSLabel", "PSRONSIdentifier"]
-        assert all(join["is_outer_join"] for join in body["joins"])
-        assert {"column": "PSRONSLabel.is_preferred", "value": "true", "operator": "="} in body["joins"][0][
-            "join_filters"
-        ]
-
-        assert list(df.columns) == ["entity_id", "name", "ceg_core", "ons_id"]
-        assert df["entity_id"].tolist() == [1, 2, 3]
-        assert df.loc[1].to_dict() == {"entity_id": 2, "name": "BORGO", "ceg_core": "030837", "ons_id": "BAUEBR"}
-        assert pd.isna(df.loc[0, "ceg_core"]) and pd.isna(df.loc[2, "ons_id"])
+        assert registry.relation_table.drop(columns="relation_kind").dtypes.astype(str).to_dict() == {
+            "parent_id": "int64",
+            "child_id": "int64",
+            "is_current": "bool",
+        }
 
     @responses.activate
-    def test_fetch_registry_with_no_entities_is_empty(self):
-        responses.add(
-            responses.POST,
-            "https://test-api.example.com/query/",
-            json={
-                "data": {
-                    "columns": [
-                        "PSRONSEntity.id",
-                        "PSRONSLabel.value",
-                        "PSRONSIdentifier.kind",
-                        "PSRONSIdentifier.value",
-                    ],
-                    "rows": [],
-                },
-                "pagination": {"has_next": False},
+    def test_get_entities_has_one_row_per_entity_with_its_preferred_codes(self):
+        registry = load_registry()
+
+        generators = registry.get_entities("GENERATOR")
+        assert generators.to_dict("records") == [
+            {
+                "entity_id": 1,
+                "entity_kind": "generator",
+                "name": "SAO DOMINGOS III",
+                "ceg_core": "050098",
+                "ons_id": "RNSDO3",
             },
-            status=200,
-        )
-
-        df = psr.lakehouse.client.fetch_registry("ons", "company")
-
-        assert df.empty and list(df.columns) == ["entity_id", "name"]
+            {"entity_id": 2, "entity_kind": "generator", "name": "BORGO", "ceg_core": "050098", "ons_id": "BAUEBR"},
+        ]
+        everything = registry.get_entities()
+        assert everything["entity_id"].tolist() == [1, 2, 100, 200, 300, 500]
+        assert pd.isna(everything.set_index("entity_id").loc[200, "ons_id"])
 
     @responses.activate
-    def test_fetch_registry_relations_names_both_ends(self):
-        import json
+    def test_identifiers_resolve_every_code_to_every_entity_carrying_it(self):
+        registry = load_registry()
+        identifiers = registry.identifier_table
 
-        parents = [
-            {
-                "PSRONSRelation.id": 10,
-                "PSRONSRelation.parent_id": 100,
-                "PSRONSRelation.child_id": 1,
-                "PSRONSRelation.is_current": True,
-                "PSRONSLabel.value": "CJU_BAECLA",
-            },
-            {
-                "PSRONSRelation.id": 11,
-                "PSRONSRelation.parent_id": 100,
-                "PSRONSRelation.child_id": 2,
-                "PSRONSRelation.is_current": True,
-                "PSRONSLabel.value": "CJU_BAECLA",
-            },
+        assert identifiers.query("identifier == '050098'")["entity_id"].tolist() == [1, 2]
+        old = identifiers.query("identifier == 'BAUEB0'")
+        assert old[["entity_id", "entity_kind", "name", "is_preferred"]].to_dict("records") == [
+            {"entity_id": 2, "entity_kind": "generator", "name": "BORGO", "is_preferred": False}
         ]
-        children = [
-            {"PSRONSRelation.id": 11, "PSRONSLabel.value": "BORGO"},
-            {"PSRONSRelation.id": 10, "PSRONSLabel.value": "SAO DOMINGOS III"},
-        ]
-        for data in (parents, children):
-            responses.add(
-                responses.POST, "https://test-api.example.com/query/", json=make_query_response(data), status=200
-            )
+        assert identifiers["is_preferred"].dtype == bool
+        assert 200 not in identifiers["entity_id"].tolist()
 
-        df = psr.lakehouse.client.fetch_registry_relations("ons", "plant_set_member")
+    @responses.activate
+    def test_get_relations_names_the_other_end_from_either_side(self):
+        registry = load_registry()
 
-        parent_body, child_body = (json.loads(call.request.body) for call in responses.calls)
-        assert parent_body["query_filters"] == [
-            {"column": "PSRONSRelation.kind", "value": "PLANT_SET_MEMBER", "operator": "="},
-            {"column": "PSRONSRelation.is_current", "value": "true", "operator": "="},
-        ]
-        assert parent_body["joins"][0]["join_filters"][0]["column"] == "PSRONSRelation.parent_id"
-        assert child_body["joins"][0]["join_filters"][0]["column"] == "PSRONSRelation.child_id"
-        assert child_body["query_filters"] == parent_body["query_filters"]
-
-        assert df.to_dict("records") == [
+        assert registry.get_relations(1).to_dict("records") == [
             {
-                "parent_id": 100,
-                "parent_name": "CJU_BAECLA",
-                "child_id": 1,
-                "child_name": "SAO DOMINGOS III",
+                "entity_id": 1,
+                "relation_kind": "generator_generator_unit",
+                "role": "parent",
+                "related_id": 300,
+                "related_entity_kind": "generator_unit",
+                "related_name": "UG 1",
                 "is_current": True,
             },
-            {"parent_id": 100, "parent_name": "CJU_BAECLA", "child_id": 2, "child_name": "BORGO", "is_current": True},
+            {
+                "entity_id": 1,
+                "relation_kind": "owner",
+                "role": "child",
+                "related_id": 200,
+                "related_entity_kind": "company",
+                "related_name": "CHESF",
+                "is_current": True,
+            },
+            {
+                "entity_id": 1,
+                "relation_kind": "plant_set_member",
+                "role": "child",
+                "related_id": 100,
+                "related_entity_kind": "plant_set",
+                "related_name": "CJU_BAECLA",
+                "is_current": True,
+            },
+        ]
+
+        # A chain, one hop per call: generators -> their plant set -> its substation.
+        sets = registry.get_relations(registry.get_entities("generator")["entity_id"], "plant_set_member")
+        assert sets[["entity_id", "related_id"]].to_dict("records") == [
+            {"entity_id": 1, "related_id": 100},
+            {"entity_id": 2, "related_id": 100},
+        ]
+        substations = registry.get_relations(sets["related_id"], "substation_plant_set")
+        assert substations[["entity_id", "role", "related_name"]].to_dict("records") == [
+            {"entity_id": 100, "role": "child", "related_name": "SE CAMPO FORMOSO"}
         ]
 
     @responses.activate
-    def test_fetch_registry_relations_with_history_does_not_filter_on_is_current(self):
+    def test_get_relations_of_an_entity_without_any_keep_their_types(self):
+        registry = load_registry()
+
+        relations = registry.get_relations([999], "owner")
+
+        assert relations.empty
+        assert relations["related_id"].dtype == "int64" and relations["is_current"].dtype == bool
+
+    @responses.activate
+    def test_an_unknown_kind_lists_the_ones_the_registry_holds(self):
+        registry = load_registry()
+
+        with pytest.raises(
+            LakehouseError,
+            match=r"No relation kind 'plant_set' in this registry. list_relation_kinds\(\) gives the ones it holds: generator_generator_unit, owner",
+        ):
+            registry.get_relations(1, "plant_set")
+        with pytest.raises(LakehouseError, match="it holds: company, generator, generator_unit, plant_set, substation"):
+            registry.get_entities("generators")
+
+    @responses.activate
+    def test_fetch_names_queries_every_name_of_the_entities_current_first(self):
         import json
 
-        for columns in (
-            ["PSRONSRelation.id", "PSRONSRelation.parent_id", "PSRONSRelation.child_id", "PSRONSRelation.is_current"],
-            ["PSRONSRelation.id"],
-        ):
-            responses.add(
-                responses.POST,
-                "https://test-api.example.com/query/",
-                json={
-                    "data": {"columns": [*columns, "PSRONSLabel.value"], "rows": []},
-                    "pagination": {"has_next": False},
-                },
-                status=200,
-            )
+        registry = load_registry()
+        # Only the current name is loaded up front.
+        assert registry.get_entities("generator").name.tolist() == ["SAO DOMINGOS III", "BORGO"]
 
-        df = psr.lakehouse.client.fetch_registry_relations("ons", "plant_set_member", current_only=False)
+        add_columnar_response(
+            LABEL_COLUMNS, [[2, "EOL BORGO", False], [2, "BORGO", True], [1, "SAO DOMINGOS III", True]]
+        )
+        names = registry.fetch_names(pd.Series([1, 2]))
 
-        assert df.empty and list(df.columns) == ["parent_id", "parent_name", "child_id", "child_name", "is_current"]
-
-        body = json.loads(responses.calls[0].request.body)
-        assert body["query_filters"] == [
-            {"column": "PSRONSRelation.kind", "value": "PLANT_SET_MEMBER", "operator": "="}
+        label_body = json.loads(responses.calls[-1].request.body)
+        assert label_body["query_data"] == LABEL_COLUMNS
+        assert label_body["query_filters"] == [
+            {"column": "PSRONSLabel.entity_id", "value": ["1", "2"], "operator": "in"}
         ]
+        assert names.to_dict("records") == [
+            {"entity_id": 1, "entity_kind": "generator", "name": "SAO DOMINGOS III", "is_preferred": True},
+            {"entity_id": 2, "entity_kind": "generator", "name": "BORGO", "is_preferred": True},
+            {"entity_id": 2, "entity_kind": "generator", "name": "EOL BORGO", "is_preferred": False},
+        ]
+
+    @responses.activate
+    def test_fetch_names_of_no_entity_is_empty_without_a_query(self):
+        registry = load_registry()
+        queries = len(responses.calls)
+
+        names = registry.fetch_names(registry.get_relations(500, "owner").related_id)
+
+        assert names.empty and list(names.columns) == ["entity_id", "entity_kind", "name", "is_preferred"]
+        assert len(responses.calls) == queries
+
+    @responses.activate
+    def test_fetch_names_past_the_server_in_limit_reads_every_name_and_filters_locally(self):
+        import json
+
+        registry = load_registry()
+        add_columnar_response(LABEL_COLUMNS, [[2, "BORGO", True], [100, "CJU_BAECLA", True]])
+
+        names = registry.fetch_names([2, *range(10_000, 11_000)])
+
+        assert "query_filters" not in json.loads(responses.calls[-1].request.body)
+        assert names.name.tolist() == ["BORGO"]
+
+    @responses.activate
+    def test_fetch_registry_with_history_does_not_filter_on_is_current(self):
+        import json
+
+        load_registry(current_relations_only=False)
+
+        assert "query_filters" not in json.loads(responses.calls[1].request.body)
