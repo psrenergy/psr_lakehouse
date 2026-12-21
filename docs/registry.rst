@@ -317,6 +317,11 @@ to the other. The plant itself has no coordinates; its substation, ``USINA XINGO
        map_style="carto-positron",
        map_center={"lat": stations.latitude.mean(), "lon": stations.longitude.mean()},
        map_zoom=6,
+       # No zooming or panning out of the region, 4 degrees around the substations.
+       map_bounds={
+           "west": stations.longitude.min() - 4, "east": stations.longitude.max() + 4,
+           "south": stations.latitude.min() - 4, "north": stations.latitude.max() + 4,
+       },
        legend={"x": 0, "y": 1, "bgcolor": "rgba(255,255,255,0.8)"},
        margin={"l": 0, "r": 0, "t": 0, "b": 0},
    )
