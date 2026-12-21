@@ -22,7 +22,8 @@ generator, so a company or a substation appears once for each relation it has.
    :align: center
 
    flowchart LR
-       C1[company] -->|owner, operator| G[generator]
+       C1[company] -->|owner| G[generator]
+       C1 -->|operator| G
        PS[plant_set] -->|plant_set_member| G
        C2[company] -->|operator| PS
        S1[substation] -->|substation_plant_set| PS
