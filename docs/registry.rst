@@ -339,12 +339,12 @@ inside the ring of its reservoir. Hover over a reservoir for its name and river.
        map_style="carto-positron",
        map_center={"lat": stations.latitude.mean(), "lon": stations.longitude.mean()},
        map_zoom=6,
-       # No zooming or panning out of the region, 4 degrees around the substations and reservoirs.
+       # No zooming or panning out of the region, 1 degree around the substations and reservoirs.
        map_bounds={
-           "west": min(stations.longitude.min(), reservoirs.longitude.min()) - 4,
-           "east": max(stations.longitude.max(), reservoirs.longitude.max()) + 4,
-           "south": min(stations.latitude.min(), reservoirs.latitude.min()) - 4,
-           "north": max(stations.latitude.max(), reservoirs.latitude.max()) + 4,
+           "west": min(stations.longitude.min(), reservoirs.longitude.min()) - 1,
+           "east": max(stations.longitude.max(), reservoirs.longitude.max()) + 1,
+           "south": min(stations.latitude.min(), reservoirs.latitude.min()) - 1,
+           "north": max(stations.latitude.max(), reservoirs.latitude.max()) + 1,
        },
        # Under the map, where it hides nothing.
        legend={"orientation": "h", "y": 0, "yanchor": "top"},
