@@ -1,0 +1,198 @@
+Registries
+==========
+
+A PSR registry maps one data source (ONS today, ANEEL and CCEE later) as a graph. The nodes are
+its entities, such as generators, plant sets, substations and companies, and the edges are the
+relations between them. It also keeps every code and name each entity has gone by. You can use it
+to see how entities connect, translate between a source's codes, and trace how those connections
+have changed.
+
+Each registry is spread over four tables: ``psr_<source>_entity``, ``_identifier``, ``_label``
+and ``_relation``. ``fetch_registry()`` loads it whole, in two queries (about 46k rows for
+the ONS), so everything after is local, except old names, which ``fetch_names()`` queries.
+
+The ONS registry
+----------------
+
+Each box is an entity kind and each arrow a relation kind, drawn from the relation's parent to its
+child: a company owns a generator, a plant set holds a generator, a generator has units.
+
+.. mermaid::
+   :align: center
+
+   flowchart TB
+       company -->|owner| generator
+       company -->|owner| substation
+       company -->|owner| transmission_line
+       company -->|operator| generator
+       company -->|operator| plant_set
+       substation -->|substation_plant_set| plant_set
+       substation -->|substation_generator| generator
+       substation -->|line_from| transmission_line
+       substation -->|line_to| transmission_line
+       plant_set -->|plant_set_member| generator
+       small_plant_group -->|small_plant_group_member| generator
+       equivalent_reservoir -->|equivalent_reservoir_member| reservoir
+       reservoir -->|reservoir_generator| generator
+       generator -->|generator_generator_unit| generator_unit
+
+A transmission line has two relations to substations, one for each end: ``line_from`` and
+``line_to``.
+
+The codes each entity kind goes by, the code columns of ``get_entities()``:
+
+=====================  ===================================================
+Entity kind            Codes
+=====================  ===================================================
+``generator``          ``ceg_core``, ``ons_id``, ``planning_code_thermal``
+``generator_unit``     ``equipment_code``
+``plant_set``          ``ons_id``
+``small_plant_group``  ``ons_id``
+``reservoir``          ``ons_id``, ``planning_code_hydro``
+``substation``         ``substation_id``, ``station_id``, ``bus``
+``transmission_line``  ``equipment_code``
+=====================  ===================================================
+
+Companies and equivalent reservoirs carry no code; they are found by name. The registry itself is
+the reference: ``list_entity_kinds()``, ``list_relation_kinds()`` and ``list_identifier_kinds()``
+give what it holds today.
+
+Loading a registry
+------------------
+
+list_registries()
+~~~~~~~~~~~~~~~~~
+
+List the registries ``fetch_registry()`` can load: one per ``psr_<source>_entity`` table your
+plan includes.
+
+.. code-block:: python
+
+   def list_registries() -> list[str]
+
+.. code-block:: python
+
+   client.list_registries()   # ["ons"]
+
+fetch_registry()
+~~~~~~~~~~~~~~~~
+
+.. code-block:: python
+
+   def fetch_registry(
+       source: str, current_relations_only: bool = True, page_size: int = 10000, timeout: int = 600
+   ) -> Registry
+
+``source`` is the registry, e.g. ``"ons"``; ``list_registries()`` lists them, and a source not
+among them raises with that list.
+
+``current_relations_only=False`` also loads the relations the source no longer publishes (a
+generator keeps a relation to every set it has been in). Codes are always loaded in full, old
+ones too; names only as they are now.
+
+The Registry
+------------
+
+* ``list_entity_kinds()``, ``list_relation_kinds()``, ``list_identifier_kinds()`` - the values
+  the methods below take. An unknown kind raises with the list.
+* ``get_entities(entity_kind=None)`` - one row per entity of a kind (or all): ``entity_id``,
+  ``entity_kind``, ``name``, and one column per kind of code it goes by now (e.g. ``ons_id``,
+  ``ceg_core``)
+* ``get_relations(entity_id, relation_kind=None)`` - the relations of an id, a list or a Series of
+  ids, seen from the entity: ``entity_id``, ``relation_kind``, ``role`` (``"child"`` where the
+  entity is the relation's child, as a generator in its plant set; ``"parent"`` where it is the
+  parent, as a generator over its units), ``related_id``, ``related_entity_kind``,
+  ``related_name`` and ``is_current``
+* ``identifier_table`` - one row per code any entity has carried, old ones too: ``entity_id``,
+  ``entity_kind``, ``name``, ``identifier_kind``, ``identifier`` and ``is_preferred``
+* ``fetch_names(entity_id)`` - every name an id, a list or a Series of ids has been published
+  under, queried from the API: ``entity_id``, ``entity_kind``, ``name`` and ``is_preferred``
+  (current name first). The registry keeps no dates, so older names are in no particular order
+* ``relation_table`` - one row per relation: ``relation_kind``, ``parent_id``, ``child_id``,
+  ``is_current``
+
+Examples
+--------
+
+.. code-block:: python
+
+   from psr.lakehouse import client
+
+   reg = client.fetch_registry("ons")
+
+Find an entity by a code
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+``identifier_table`` holds old codes too, and one code can belong to several entities, here a
+generator and a substation:
+
+.. code-block:: python
+
+   ids = reg.identifier_table
+   ids[ids.identifier == "PRIT60"]
+
+Translate between codes
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: python
+
+   generators = reg.get_entities("generator")
+   generators.loc[generators.ons_id == "RNSDO3", "ceg_core"]
+
+Follow the graph
+~~~~~~~~~~~~~~~~
+
+One call per hop: each generator's plant set, then the substation each set connects to.
+
+.. code-block:: python
+
+   sets = reg.get_relations(generators.entity_id, "plant_set_member")
+   substations = reg.get_relations(sets.related_id.unique(), "substation_plant_set")
+
+The two ends of transmission lines, and who owns the substations:
+
+.. code-block:: python
+
+   lines = reg.get_entities("transmission_line")
+   ends = reg.get_relations(lines.entity_id)
+   ends = ends[ends.relation_kind.isin(["line_from", "line_to"])]
+
+   owners = reg.get_relations(reg.get_entities("substation").entity_id, "owner")
+   owners.related_name.value_counts()
+
+Old names and relations
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: python
+
+   reg.fetch_names(1234)   # every name entity 1234 has had, current first
+
+   history = client.fetch_registry("ons", current_relations_only=False)
+   history.relation_table.query("not is_current")   # relations the ONS no longer publishes
+
+As a networkx graph
+~~~~~~~~~~~~~~~~~~~
+
+For path finding, components or drawing, load the registry into
+`networkx <https://networkx.org>`_ (not a dependency of this package):
+
+.. code-block:: python
+
+   import networkx as nx
+
+   graph = nx.from_pandas_edgelist(
+       reg.relation_table, "parent_id", "child_id", edge_attr="relation_kind", create_using=nx.DiGraph
+   )
+   nx.set_node_attributes(graph, reg.get_entities().set_index("entity_id")[["entity_kind", "name"]].to_dict("index"))
+
+   graph.nodes[1234]                # {"entity_kind": ..., "name": ...}
+   list(graph.predecessors(1234))   # its parents: plant set, owner, operator...
+
+Without loading the registry
+----------------------------
+
+For a one-off lookup, query a table directly:
+
+.. code-block:: python
+
+   client.fetch_dataframe("psr_ons_identifier", filters={"value": "PRIT60"})
