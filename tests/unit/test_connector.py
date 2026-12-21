@@ -138,6 +138,8 @@ class TestConnectorInitialization:
         assert set(retries.allowed_methods) == {"GET", "POST"}
         assert retries.respect_retry_after_header is False
         assert retries.raise_on_status is False
+        # A query that outlives its timeout is not run again.
+        assert retries.read == 0
 
     @responses.activate
     def test_initialize_health_check_failure_error_status(self):
@@ -513,6 +515,39 @@ class TestConnectorAuthentication:
             connector.initialize(base_url="https://api.example.com", pat="psr_super_secret_value")
 
         assert "psr_super_secret_value" not in str(error.value)
+
+    @pytest.mark.parametrize("token", ["psr_super_secret\nvalue", "psr_super_secret\u2013value"])
+    @responses.activate
+    def test_a_malformed_token_fails_at_initialize_without_naming_itself(self, token):
+        """requests' own error for a bad header quotes the token whole, and a
+        character outside latin-1 escapes as a raw UnicodeEncodeError."""
+        connector = Connector.__new__(Connector)
+        connector._is_initialized = False
+
+        with pytest.raises(LakehouseAuthError, match="malformed") as error:
+            connector.initialize(base_url="https://api.example.com", pat=token)
+
+        assert "super_secret" not in str(error.value)
+        assert len(responses.calls) == 0
+
+    @responses.activate
+    def test_a_failed_switch_of_token_leaves_nothing_of_the_last_one(self):
+        """Not the old owner in whoami() while requests carry the new token:
+        the next request initializes again, from the environment (the fixture's
+        LAKEHOUSE_API_URL and LAKEHOUSE_PAT)."""
+        connector = Connector.__new__(Connector)
+        connector._is_initialized = False
+        _mock_startup("https://api.example.com")
+        connector.initialize(base_url="https://api.example.com", pat="psr_first")
+
+        responses.replace(responses.GET, "https://api.example.com/query/whoami", json={"detail": "x"}, status=401)
+        with pytest.raises(LakehouseAuthError, match="rejected"):
+            connector.initialize(base_url="https://api.example.com", pat="psr_second")
+
+        assert connector._is_initialized is False
+        _mock_startup("https://test-api.example.com")
+        assert connector.whoami() == IDENTITY
+        assert responses.calls[-1].request.headers["Authorization"] == "Bearer psr_test_token"
 
     @responses.activate
     def test_no_active_plan_reads_differently_from_a_bad_token(self):

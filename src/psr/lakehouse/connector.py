@@ -51,6 +51,9 @@ class Connector:
                 # a retry only runs the same query again to fail the same way.
                 status_forcelist=[502, 503],
                 allowed_methods=["GET", "POST"],
+                # A read timeout means the query outlived the caller's timeout:
+                # retrying runs it again on the server and multiplies that timeout.
+                read=0,
                 # Without this, urllib3 also retries any 429 that carries a
                 # Retry-After, and sleeps for it: a spent weekly row quota
                 # answers with days, so the call hangs instead of raising.
@@ -102,7 +105,10 @@ class Connector:
                 or `pat` is passed with require_scoped_token on.
         """
         # First, so that a failed initialize() does not leave requests going out
-        # on a token from an earlier one.
+        # on a token from an earlier one, nor whoami() naming its owner: the next
+        # request initializes again.
+        self._is_initialized = False
+        self._identity = None
         if require_scoped_token is not None:
             self._require_scoped_token = require_scoped_token
         if self._require_scoped_token and pat:
@@ -128,6 +134,12 @@ class Connector:
                     "No personal access token configured, and the PSR Lakehouse requires one. "
                     "Generate a token at https://cockpit.psr-inc.com and set it in the "
                     "LAKEHOUSE_PAT environment variable."
+                )
+            # Checked here, not left to requests: its error for a bad header quotes the token whole.
+            if not re.fullmatch(r"[!-~]+", self._pat):
+                raise LakehouseAuthError(
+                    "The personal access token is malformed: it holds whitespace, control or non-ASCII "
+                    "characters. Copy it again from https://cockpit.psr-inc.com."
                 )
 
         self._session = self._create_session()
@@ -335,7 +347,7 @@ class Connector:
 
         try:
             # Longer than the server's 60 s statement timeout, so its 504
-            # arrives before the read timeout, which is retried.
+            # arrives before the read timeout.
             response = self._request("GET", url, params=params, timeout=90)
             response.raise_for_status()
             return response.json()
