@@ -227,7 +227,7 @@ class TestFetchDataframe:
 
     @responses.activate
     def test_fetch_dataframe_from_query_applies_defaults(self):
-        """Test that a hand-built query body gets the same defaults as the alias methods."""
+        """Test that a hand-built query body gets the same defaults as fetch_dataframe."""
 
         import json
 

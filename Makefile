@@ -1,4 +1,4 @@
-.PHONY: lint test docker_run generate-aliases
+.PHONY: lint test docker_run
 
 lint:
 	uv sync
@@ -7,11 +7,6 @@ lint:
 
 test:
 	uv run pytest tests/unit/ -v -s
-
-generate-aliases:
-	uv run python scripts/generate_aliases.py
-	uv run ruff check src/psr/lakehouse/aliases.py --fix
-	uv run ruff format src/psr/lakehouse/aliases.py
 
 publish:
 	uv sync
