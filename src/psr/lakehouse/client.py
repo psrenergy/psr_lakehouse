@@ -334,6 +334,11 @@ class Client:
         Returns:
             Registry
         """
+        if str(source).lower() not in (registries := self.list_registries()):
+            raise LakehouseError(
+                f"No registry {source!r} is available to you. list_registries() gives the ones you can load: "
+                f"{', '.join(registries)}."
+            )
         entity, label, identifier = (
             get_model_name(f"psr_{source}_{table}") for table in ("entity", "label", "identifier")
         )
@@ -612,7 +617,7 @@ class Registry:
 
     def list_relation_kinds(self) -> list[str]:
         """The relation kinds this registry holds (e.g. "plant_set_member", "owner"): what
-        get_relations() takes. The psr_ons_relation table description gives each one's direction."""
+        get_relations() takes."""
         return sorted(self.relation_table["relation_kind"].dropna().unique())
 
     def list_identifier_kinds(self) -> list[str]:
@@ -630,7 +635,10 @@ class Registry:
             entities = entities[entities["entity_kind"] == _known(entity_kind, self.list_entity_kinds(), "entity")]
         identifiers = self.identifier_table
         preferred = identifiers[identifiers["is_preferred"] & identifiers["entity_id"].isin(entities["entity_id"])]
-        codes = preferred.pivot(index="entity_id", columns="identifier_kind", values="identifier")
+        # One code column per kind: should the source ever mark two codes of a kind preferred, keep the first.
+        codes = preferred.drop_duplicates(["entity_id", "identifier_kind"]).pivot(
+            index="entity_id", columns="identifier_kind", values="identifier"
+        )
         codes.columns.name = None
         return entities.merge(codes, left_on="entity_id", right_index=True, how="left").sort_values(
             "entity_id", ignore_index=True
@@ -646,7 +654,7 @@ class Registry:
         a generator over its units), `related_id`, `related_entity_kind`, `related_name` and
         `is_current`.
         """
-        ids = pd.Series(entity_id)
+        ids = _ids(entity_id)
         relations = self.relation_table
         if relation_kind is not None:
             relations = relations[
@@ -682,7 +690,7 @@ class Registry:
         particular order.
         """
         columns = ["entity_id", "entity_kind", "name", "is_preferred"]
-        ids = pd.Series(entity_id).drop_duplicates()
+        ids = _ids(entity_id).drop_duplicates()
         if ids.empty:
             return pd.DataFrame(columns=columns)
         names = Client().fetch_dataframe(
@@ -704,8 +712,14 @@ class Registry:
         return f"Registry({len(self._entities)} entities ({entities}); {len(self.relation_table)} relations)"
 
 
+def _ids(entity_id) -> pd.Series:
+    """Entity ids as integers, the type the registry holds them in: "1234" finds entity 1234, "abc" finds none."""
+    return pd.to_numeric(pd.Series(entity_id, dtype=object), errors="coerce").dropna().astype("int64")
+
+
 def _known(kind: str, known: list[str], what: str) -> str:
     """The kind in lower case, or an error listing the ones the registry holds."""
+    kind = str(kind)
     if kind.lower() not in known:
         raise LakehouseError(
             f"No {what} kind {kind!r} in this registry. list_{what}_kinds() gives the ones it holds: {', '.join(known)}."

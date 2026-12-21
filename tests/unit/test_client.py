@@ -1480,7 +1480,18 @@ def add_columnar_response(columns, rows):
     )
 
 
+def add_registry_tables():
+    table = {"type": "object", "properties": {"id": {"type": "integer"}}}
+    responses.add(
+        responses.GET,
+        "https://test-api.example.com/openapi.json",
+        json={"components": {"schemas": {"PSRONSEntity": table}}},
+        status=200,
+    )
+
+
 def load_registry(**kwargs):
+    add_registry_tables()
     add_columnar_response(
         ENTITY_COLUMNS,
         [
@@ -1518,7 +1529,7 @@ class TestFetchRegistry:
 
         registry = load_registry()
 
-        entity_body, relation_body = (json.loads(call.request.body) for call in responses.calls)
+        entity_body, relation_body = (json.loads(call.request.body) for call in responses.calls[1:])
         assert "query_filters" not in entity_body
         label_join, identifier_join = entity_body["joins"]
         assert label_join["join_model"] == "PSRONSLabel" and label_join["is_outer_join"]
@@ -1701,4 +1712,38 @@ class TestFetchRegistry:
 
         load_registry(current_relations_only=False)
 
-        assert "query_filters" not in json.loads(responses.calls[1].request.body)
+        assert "query_filters" not in json.loads(responses.calls[2].request.body)
+
+    @responses.activate
+    def test_fetch_registry_of_an_unknown_source_lists_the_ones_there_are(self):
+        add_registry_tables()
+
+        with pytest.raises(
+            LakehouseError, match=r"No registry 'xyz'.*list_registries\(\) gives the ones you can load: ons"
+        ):
+            psr.lakehouse.client.fetch_registry("xyz")
+        assert len(responses.calls) == 1
+
+    @responses.activate
+    def test_ids_given_as_strings_find_the_same_entities(self):
+        registry = load_registry()
+        add_columnar_response(LABEL_COLUMNS, [[1, "SAO DOMINGOS III", True]])
+
+        assert registry.get_relations("1").equals(registry.get_relations(1))
+        assert registry.get_relations(["2", "abc"])["related_id"].tolist() == [100]
+        assert registry.fetch_names("1").name.tolist() == ["SAO DOMINGOS III"]
+
+    @responses.activate
+    def test_a_kind_that_is_not_a_string_gets_the_unknown_kind_error(self):
+        registry = load_registry()
+
+        with pytest.raises(LakehouseError, match="No entity kind '3'"):
+            registry.get_entities(3)
+
+    @responses.activate
+    def test_two_preferred_codes_of_one_kind_keep_the_first(self):
+        registry = load_registry()
+        extra = registry.identifier_table.iloc[[0]].assign(identifier="RNSDO9")
+        registry.identifier_table = pd.concat([registry.identifier_table, extra], ignore_index=True)
+
+        assert registry.get_entities("generator")["ons_id"].tolist() == ["RNSDO3", "BAUEBR"]
