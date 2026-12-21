@@ -241,15 +241,18 @@ Linking to other ONS datasets
 The registry's codes are the keys ONS's own datasets use, so it translates between them and tells
 you which rows of one dataset go with which of another:
 
-======================  ==================  =========================================================
-Entity kind             Code                Dataset and column
-======================  ==================  =========================================================
-``generator``           ``ons_id``          ``ons_power_plant_hourly_generation.ons_id``, and the
-                                            ``ons_id`` of other plant datasets
-``substation``          ``substation_id``   ``ons_substation.substation_id``, with its coordinates
-``transmission_line``   ``equipment_code``  ``ons_transmission_line.equipment_code``, with its length
-                                            and capacity
-======================  ==================  =========================================================
+======================  =========================  ==================================================
+Entity kind             Code                       Dataset and column
+======================  =========================  ==================================================
+``generator``           ``ons_id``                 ``ons_power_plant_hourly_generation.ons_id``, and
+                                                   the ``ons_id`` of other plant datasets
+``substation``          ``substation_id``          ``ons_substation.substation_id``, with its
+                                                   coordinates
+``transmission_line``   ``equipment_code``         ``ons_transmission_line.equipment_code``, with its
+                                                   length and capacity
+``reservoir``           ``planning_code_hydro``    ``ons_reservoir_data.planning_code``, with its
+                                                   coordinates (a number there, text here)
+======================  =========================  ==================================================
 
 A plant's generation, by its ``ons_id``:
 
@@ -267,10 +270,12 @@ A plant's generation, by its ``ons_id``:
 Map a plant's connections
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The registry says which substations Xingó's lines reach; ``ons_substation`` says where they are and
+The registry says which substations Xingó's lines reach, and which reservoirs share its equivalent
+reservoir, NORDESTE; ``ons_substation`` and ``ons_reservoir_data`` say where they are, and
 ``ons_transmission_line`` how long each line is. Drawn with `plotly <https://plotly.com/python/>`_
 (not a dependency of this package) on an OpenStreetMap background, each line straight from one end
-to the other. The plant itself has no coordinates; its substation, ``USINA XINGO``, stands beside it.
+to the other. The plant itself has no coordinates; its substation, ``USINA XINGO``, stands beside it,
+inside the ring of its reservoir. Hover over a reservoir for its name and river.
 
 .. code-block:: python
 
@@ -302,12 +307,29 @@ to the other. The plant itself has no coordinates; its substation, ``USINA XINGO
    details.columns = [column.split(".")[-1] for column in details.columns]
    ends = ends.merge(details, left_on=ends.entity_id.map(line_codes), right_on="equipment_code")
 
+   # ...and planning_code_hydro for where the reservoirs of Xingó's equivalent reservoir are.
+   reservoir = reg.get_relations(xingo.entity_id, "reservoir_generator").related_id
+   equivalent = reg.get_relations(reservoir, "equivalent_reservoir_member")
+   members = reg.get_relations(equivalent.related_id, "equivalent_reservoir_member").related_id
+   planning_codes = reg.get_entities("reservoir").set_index("entity_id").planning_code_hydro
+   reservoirs = client.fetch_dataframe(
+       "ons_reservoir_data",
+       data_columns=["reservoir_name", "river_name", "latitude", "longitude"],
+       filters={"planning_code": planning_codes[members].dropna().astype(int).tolist()},
+   )
+   reservoirs.columns = [column.split(".")[-1] for column in reservoirs.columns]
+
    fig = go.Figure()
    for _, line in ends.groupby("entity_id"):
        fig.add_trace(go.Scattermap(
            lat=line.latitude, lon=line.longitude, mode="lines", line_width=3,
            name=f"{' '.join(line.transmission_line_name.iloc[0].split())} - {line.length_km.iloc[0]:.0f} km",
        ))
+   fig.add_trace(go.Scattermap(
+       lat=reservoirs.latitude, lon=reservoirs.longitude, mode="markers",
+       name=f"Reservoirs of {equivalent.related_name.iloc[0]}", marker_size=18, marker_color="royalblue",
+       hovertext=reservoirs.reservoir_name + " (" + reservoirs.river_name + ")", hoverinfo="text",
+   ))
    stations = ends.drop_duplicates("related_id")
    fig.add_trace(go.Scattermap(
        lat=stations.latitude, lon=stations.longitude, mode="markers+text", name="Substations",
@@ -317,20 +339,24 @@ to the other. The plant itself has no coordinates; its substation, ``USINA XINGO
        map_style="carto-positron",
        map_center={"lat": stations.latitude.mean(), "lon": stations.longitude.mean()},
        map_zoom=6,
-       # No zooming or panning out of the region, 4 degrees around the substations.
+       # No zooming or panning out of the region, 1 degree around the substations and reservoirs.
        map_bounds={
-           "west": stations.longitude.min() - 4, "east": stations.longitude.max() + 4,
-           "south": stations.latitude.min() - 4, "north": stations.latitude.max() + 4,
+           "west": min(stations.longitude.min(), reservoirs.longitude.min()) - 1,
+           "east": max(stations.longitude.max(), reservoirs.longitude.max()) + 1,
+           "south": min(stations.latitude.min(), reservoirs.latitude.min()) - 1,
+           "north": max(stations.latitude.max(), reservoirs.latitude.max()) + 1,
        },
-       legend={"x": 0, "y": 1, "bgcolor": "rgba(255,255,255,0.8)"},
+       # Under the map, where it hides nothing.
+       legend={"orientation": "h", "y": 0, "yanchor": "top"},
        margin={"l": 0, "r": 0, "t": 0, "b": 0},
    )
    fig.show()
 
 .. raw:: html
 
-   <iframe src="_static/registry_xingo_map.html" title="Map of Xingó and the substations its lines reach"
-           width="100%" height="600" style="border: none"></iframe>
+   <iframe src="_static/registry_xingo_map.html"
+           title="Map of Xingó, the substations its lines reach and the reservoirs of NORDESTE"
+           width="100%" height="750" style="border: none"></iframe>
 
 Without loading the registry
 ----------------------------
