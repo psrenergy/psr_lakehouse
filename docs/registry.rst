@@ -14,27 +14,29 @@ the ONS), so everything after is local, except old names, which ``fetch_names()`
 The ONS registry
 ----------------
 
-Each box is an entity kind and each arrow a relation kind, drawn from the relation's parent to its
-child: a company owns a generator, a plant set holds a generator, a generator has units.
+Seen from a generator, as ``get_relations()`` sees an entity, the registry is a tree. Each box is
+an entity kind and each branch a relation kind. An arrow leads to a child, such as a generator's
+units or a substation's lines; a plain line leads to a parent, such as the plant set, reservoir,
+substation or company an entity belongs to. Companies and substations appear once for each branch
+they hang off.
 
 .. mermaid::
    :align: center
 
-   flowchart TB
-       company -->|owner| generator
-       company -->|owner| substation
-       company -->|owner| transmission_line
-       company -->|operator| generator
-       company -->|operator| plant_set
-       substation -->|substation_plant_set| plant_set
-       substation -->|substation_generator| generator
-       substation -->|line_from| transmission_line
-       substation -->|line_to| transmission_line
-       plant_set -->|plant_set_member| generator
-       small_plant_group -->|small_plant_group_member| generator
-       equivalent_reservoir -->|equivalent_reservoir_member| reservoir
-       reservoir -->|reservoir_generator| generator
-       generator -->|generator_generator_unit| generator_unit
+   flowchart LR
+       G[generator]
+       G -->|generator_generator_unit| GU[generator_unit]
+       G ---|plant_set_member| PS[plant_set]
+       PS ---|substation_plant_set| S1[substation]
+       PS ---|operator| C1[company]
+       G ---|small_plant_group_member| SPG[small_plant_group]
+       G ---|reservoir_generator| R[reservoir]
+       R ---|equivalent_reservoir_member| ER[equivalent_reservoir]
+       G ---|substation_generator| S2[substation]
+       S2 -->|line_from, line_to| TL[transmission_line]
+       TL ---|owner| C2[company]
+       S2 ---|owner| C3[company]
+       G ---|owner, operator| C4[company]
 
 A transmission line has two relations to substations, one for each end: ``line_from`` and
 ``line_to``.
