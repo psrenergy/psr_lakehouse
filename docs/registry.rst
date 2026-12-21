@@ -55,21 +55,22 @@ A transmission line has two relations to substations, one for each end: ``line_f
 
 The codes each entity kind goes by, the code columns of ``get_entities()``:
 
-=====================  ===================================================
-Entity kind            Codes
-=====================  ===================================================
-``generator``          ``ceg_core``, ``ons_id``, ``planning_code_thermal``
-``generator_unit``     ``equipment_code``
-``plant_set``          ``ons_id``
-``small_plant_group``  ``ons_id``
-``reservoir``          ``ons_id``, ``planning_code_hydro``
-``substation``         ``substation_id``, ``station_id``, ``bus``
-``transmission_line``  ``equipment_code``
-=====================  ===================================================
+========================  ===================================================
+Entity kind               Codes
+========================  ===================================================
+``generator``             ``ceg_core``, ``ons_id``, ``planning_code_thermal``
+``generator_unit``        ``equipment_code``
+``plant_set``             ``ons_id``
+``small_plant_group``     ``ons_id``
+``reservoir``             ``ons_id``, ``planning_code_hydro``
+``substation``            ``substation_id``, ``station_id``, ``bus``
+``transmission_line``     ``equipment_code``
+``company``               none: found by name
+``equivalent_reservoir``  none: found by name
+========================  ===================================================
 
-Companies and equivalent reservoirs carry no code; they are found by name. The registry itself is
-the reference: ``list_entity_kinds()``, ``list_relation_kinds()`` and ``list_identifier_kinds()``
-give what it holds today.
+The registry itself is the reference: ``list_entity_kinds()``, ``list_relation_kinds()`` and
+``list_identifier_kinds()`` give what it holds today.
 
 Loading a registry
 ------------------
