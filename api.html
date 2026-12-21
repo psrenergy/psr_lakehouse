@@ -87,6 +87,11 @@ data-aria-dark="Switch to auto color mode">
 <li><a class="reference internal" href="#fetch-dataframe-from-query">fetch_dataframe_from_query()</a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#registries">Registries</a><ul>
+<li><a class="reference internal" href="#list-registries">list_registries()</a></li>
+<li><a class="reference internal" href="#fetch-registry">fetch_registry()</a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#change-tracking">Change Tracking</a><ul>
 <li><a class="reference internal" href="#last-updated">last_updated()</a></li>
 </ul>
@@ -439,6 +444,72 @@ if the weekly row quota runs out, as with <code class="docutils literal notransl
 </span><span data-line="22"><span class="p">})</span>
 </span></pre></div>
 </div>
+</section>
+</section>
+<section id="registries">
+<h2>Registries<a class="headerlink" href="#registries" title="Link to this heading">#</a></h2>
+<p>A PSR registry maps one data source (ONS today, ANEEL and CCEE later) as a graph. The nodes are
+its entities, such as generators, plant sets, substations and companies, and the edges are the
+relations between them. It also keeps every code and name each entity has gone by. You can use it
+to see how entities connect, translate between a source’s codes, and trace how those connections
+have changed.</p>
+<p>Each registry is spread over four tables: <code class="docutils literal notranslate"><span class="pre">psr_&lt;source&gt;_entity</span></code>, <code class="docutils literal notranslate"><span class="pre">_identifier</span></code>, <code class="docutils literal notranslate"><span class="pre">_label</span></code>
+and <code class="docutils literal notranslate"><span class="pre">_relation</span></code>. <code class="docutils literal notranslate"><span class="pre">fetch_registry()</span></code> loads it whole, in two queries (about 46k rows for
+the ONS), so everything after is local, except old names, which <code class="docutils literal notranslate"><span class="pre">fetch_names()</span></code> queries.</p>
+<section id="list-registries">
+<h3>list_registries()<a class="headerlink" href="#list-registries" title="Link to this heading">#</a></h3>
+<p>List the registries <code class="docutils literal notranslate"><span class="pre">fetch_registry()</span></code> can load: one per <code class="docutils literal notranslate"><span class="pre">psr_&lt;source&gt;_entity</span></code> table.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="k">def</span><span class="w"> </span><span class="nf">list_registries</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</span></pre></div>
+</div>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">client</span><span class="o">.</span><span class="n">list_registries</span><span class="p">()</span>   <span class="c1"># ["ons"]</span>
+</span></pre></div>
+</div>
+</section>
+<section id="fetch-registry">
+<h3>fetch_registry()<a class="headerlink" href="#fetch-registry" title="Link to this heading">#</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="k">def</span><span class="w"> </span><span class="nf">fetch_registry</span><span class="p">(</span>
+</span><span data-line="2">    <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">current_relations_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">page_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10000</span><span class="p">,</span> <span class="n">timeout</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">600</span>
+</span><span data-line="3"><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Registry</span>
+</span></pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">source</span></code> is the registry, e.g. <code class="docutils literal notranslate"><span class="pre">&quot;ons&quot;</span></code>; <code class="docutils literal notranslate"><span class="pre">list_registries()</span></code> lists them.</p>
+<p><code class="docutils literal notranslate"><span class="pre">current_relations_only=False</span></code> also loads the relations the source no longer publishes (a
+generator keeps a relation to every set it has been in). Codes are always loaded in full, old
+ones too; names only as they are now. The returned <code class="docutils literal notranslate"><span class="pre">Registry</span></code> has:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">list_entity_kinds()</span></code>, <code class="docutils literal notranslate"><span class="pre">list_relation_kinds()</span></code>, <code class="docutils literal notranslate"><span class="pre">list_identifier_kinds()</span></code> - the values
+the methods below take. An unknown kind raises with the list.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">get_entities(entity_kind=None)</span></code> - one row per entity of a kind (or all): <code class="docutils literal notranslate"><span class="pre">entity_id</span></code>,
+<code class="docutils literal notranslate"><span class="pre">entity_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code>, and one column per kind of code it goes by now (e.g. <code class="docutils literal notranslate"><span class="pre">ons_id</span></code>,
+<code class="docutils literal notranslate"><span class="pre">ceg_core</span></code>)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">get_relations(entity_id,</span> <span class="pre">relation_kind=None)</span></code> - the relations of an id, a list or a Series of
+ids, seen from the entity: <code class="docutils literal notranslate"><span class="pre">entity_id</span></code>, <code class="docutils literal notranslate"><span class="pre">relation_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">role</span></code> (<code class="docutils literal notranslate"><span class="pre">&quot;child&quot;</span></code> where the
+entity is the relation’s child, as a generator in its plant set; <code class="docutils literal notranslate"><span class="pre">&quot;parent&quot;</span></code> where it is the
+parent, as a generator over its units), <code class="docutils literal notranslate"><span class="pre">related_id</span></code>, <code class="docutils literal notranslate"><span class="pre">related_entity_kind</span></code>,
+<code class="docutils literal notranslate"><span class="pre">related_name</span></code> and <code class="docutils literal notranslate"><span class="pre">is_current</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">identifier_table</span></code> - one row per code any entity has carried, old ones too: <code class="docutils literal notranslate"><span class="pre">entity_id</span></code>,
+<code class="docutils literal notranslate"><span class="pre">entity_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">identifier_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">identifier</span></code> and <code class="docutils literal notranslate"><span class="pre">is_preferred</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fetch_names(entity_id)</span></code> - every name an id, a list or a Series of ids has been published
+under, queried from the API: <code class="docutils literal notranslate"><span class="pre">entity_id</span></code>, <code class="docutils literal notranslate"><span class="pre">entity_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code> and <code class="docutils literal notranslate"><span class="pre">is_preferred</span></code>
+(current name first). The registry keeps no dates, so older names are in no particular order</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">relation_table</span></code> - one row per relation: <code class="docutils literal notranslate"><span class="pre">relation_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">parent_id</span></code>, <code class="docutils literal notranslate"><span class="pre">child_id</span></code>,
+<code class="docutils literal notranslate"><span class="pre">is_current</span></code></p></li>
+</ul>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">reg</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">fetch_registry</span><span class="p">(</span><span class="s2">"ons"</span><span class="p">)</span>
+</span><span data-line="2"><span class="n">reg</span><span class="o">.</span><span class="n">list_entity_kinds</span><span class="p">()</span>
+</span><span data-line="3">
+</span><span data-line="4"><span class="n">generators</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_entities</span><span class="p">(</span><span class="s2">"generator"</span><span class="p">)</span>
+</span><span data-line="5"><span class="n">reg</span><span class="o">.</span><span class="n">get_relations</span><span class="p">(</span><span class="mi">1234</span><span class="p">)</span>                             <span class="c1"># one entity's relations, the other end named</span>
+</span><span data-line="6"><span class="n">reg</span><span class="o">.</span><span class="n">fetch_names</span><span class="p">(</span><span class="mi">1234</span><span class="p">)</span>                               <span class="c1"># every name it has had, current first</span>
+</span><span data-line="7">
+</span><span data-line="8"><span class="c1"># A chain, one call per hop: each generator's plant set, then that set's substation</span>
+</span><span data-line="9"><span class="n">sets</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_relations</span><span class="p">(</span><span class="n">generators</span><span class="o">.</span><span class="n">entity_id</span><span class="p">,</span> <span class="s2">"plant_set_member"</span><span class="p">)</span>
+</span><span data-line="10"><span class="n">substations</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_relations</span><span class="p">(</span><span class="n">sets</span><span class="o">.</span><span class="n">related_id</span><span class="p">,</span> <span class="s2">"substation_plant_set"</span><span class="p">)</span>
+</span></pre></div>
+</div>
+<p>For a one-off lookup without loading the registry, query a table directly, e.g.
+<code class="docutils literal notranslate"><span class="pre">client.fetch_dataframe(&quot;psr_ons_identifier&quot;,</span> <span class="pre">filters={&quot;value&quot;:</span> <span class="pre">&quot;PRIT60&quot;})</span></code>.</p>
 </section>
 </section>
 <section id="change-tracking">
