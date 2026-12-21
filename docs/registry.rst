@@ -1,15 +1,14 @@
 Registries
 ==========
 
-A PSR registry maps one data source (ONS today, ANEEL and CCEE later) as a graph. The nodes are
+A PSR registry maps one data source as a graph. The nodes are
 its entities, such as generators, plant sets, substations and companies, and the edges are the
 relations between them. It also keeps every code and name each entity has gone by. You can use it
 to see how entities connect, translate between a source's codes, and trace how those connections
 have changed.
 
 Each registry is spread over four tables: ``psr_<source>_entity``, ``_identifier``, ``_label``
-and ``_relation``. ``fetch_registry()`` loads it whole, in two queries (about 46k rows for
-the ONS), so everything after is local, except old names, which ``fetch_names()`` queries.
+and ``_relation``. ``fetch_registry()`` loads it whole, in two queries, so everything after is local, except old names, which ``fetch_names()`` queries.
 
 The ONS registry
 ----------------
