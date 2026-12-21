@@ -18,5 +18,6 @@ Features
    installation
    quickstart
    examples
+   registry
    api
 

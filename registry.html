@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en" data-accent-color="indigo" data-content_root="./">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Registries - PSR Lakehouse documentation</title><link rel="shortcut icon" href="_static/lakehouse.svg"/><link rel="index" title="Index" href="genindex.html" /><link rel="search" title="Search" href="search.html" /><link rel="next" title="API Reference" href="api.html" /><link rel="prev" title="Advanced Examples" href="examples.html" /><script>
+    function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
+    setColorMode(localStorage._theme||"auto");
+  </script><link rel="stylesheet" type="text/css" href="_static/pygments.css?v=e1a1ceaf" />
+    <link rel="stylesheet" type="text/css" href="_static/shibuya.css?v=2ceb65ce" />
+    <link media="print" rel="stylesheet" type="text/css" href="_static/print.css?v=20ff2c19" />
+    <link rel="stylesheet" type="text/css" href="_static/custom.css?v=dab9ba16" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --sy-f-text: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+  --sy-f-heading: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+}
+</style>
+    
+  <meta property="og:type" content="website"/><meta property="og:title" content="Registries"/>
+    <meta name="twitter:card" content="summary"/>
+  </head>
+<body><div class="sy-head">
+  <div class="sy-head-blur"></div>
+  <div class="sy-head-inner sy-container mx-auto">
+    <a class="sy-head-brand" href="index.html">
+      <img class="light-logo" src="_static/img/lakehouse_horizontal_light.png" alt="PSR Lakehouse" height="28" loading="lazy" />
+      <img class="dark-logo" src="_static/img/lakehouse_horizontal_dark.png" alt="PSR Lakehouse" height="28" loading="lazy" />
+      <strong>PSR Lakehouse</strong>
+    </a>
+    <div class="sy-head-nav" id="head-nav">
+      <nav class="sy-head-links"></nav>
+      <div class="sy-head-extra flex items-center print:hidden"><form class="searchbox flex items-center" action="search.html" method="get">
+  <input type="text" name="q" placeholder="Search" />
+  <kbd>/</kbd>
+</form><div class="sy-head-socials">
+  <a href="https://github.com/psrenergy/psr_lakehouse" aria-label="GitHub">
+    <iconify-icon icon="simple-icons:github"></iconify-icon>
+  </a></div></div>
+    </div>
+    <div class="sy-head-actions flex items-center shrink-0 print:hidden"><button class="js-theme theme-switch flex items-center"
+data-aria-auto="Switch to light color mode"
+data-aria-light="Switch to dark color mode"
+data-aria-dark="Switch to auto color mode">
+<i class="i-lucide theme-icon"></i>
+</button><button class="md:hidden flex items-center js-menu" aria-label="Menu" type="button" aria-controls="head-nav" aria-expanded="false">
+        <div class="hamburger">
+          <span class="hamburger_1"></span>
+          <span class="hamburger_2"></span>
+          <span class="hamburger_3"></span>
+        </div>
+      </button>
+    </div>
+  </div>
+</div>
+<div class="sy-page sy-container flex mx-auto">
+  <aside id="lside" class="sy-lside md:w-72 md:shrink-0 print:hidden">
+    <div class="sy-lside-inner md:sticky">
+      <div class="sy-scrollbar p-6">
+        <div class="globaltoc" data-expand-depth="0"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="quickstart.html">Quick Start Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="examples.html">Advanced Examples</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Registries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">API Reference</a></li>
+</ul>
+
+        </div>
+      </div>
+    </div>
+  </aside>
+  <div class="lside-overlay js-menu" role="button" aria-label="Close left sidebar" aria-controls="lside" aria-expanded="false"></div>
+  <aside id="rside" class="sy-rside pb-3 w-64 shrink-0 order-last">
+    <button class="rside-close js-menu xl:hidden" aria-label="Close Table of Contents" type="button" aria-controls="rside" aria-expanded="false">
+      <i class="i-lucide close"></i>
+    </button>
+    <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
+<li><a class="reference internal" href="#the-ons-registry">The ONS registry</a></li>
+<li><a class="reference internal" href="#loading-a-registry">Loading a registry</a><ul>
+<li><a class="reference internal" href="#list-registries">list_registries()</a></li>
+<li><a class="reference internal" href="#fetch-registry">fetch_registry()</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#the-registry">The Registry</a></li>
+<li><a class="reference internal" href="#examples">Examples</a><ul>
+<li><a class="reference internal" href="#find-an-entity-by-a-code">Find an entity by a code</a></li>
+<li><a class="reference internal" href="#translate-between-codes">Translate between codes</a></li>
+<li><a class="reference internal" href="#follow-the-graph">Follow the graph</a></li>
+<li><a class="reference internal" href="#old-names-and-relations">Old names and relations</a></li>
+<li><a class="reference internal" href="#plot-an-entity-s-surroundings">Plot an entity&#8217;s surroundings</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#linking-to-other-ons-datasets">Linking to other ONS datasets</a><ul>
+<li><a class="reference internal" href="#map-a-plant-s-connections">Map a plant&#8217;s connections</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#without-loading-the-registry">Without loading the registry</a></li>
+</ul>
+</div><a class="js-repo-stats repo-stats flex items-center" href="https://github.com/psrenergy/psr_lakehouse"
+  data-type="github" data-user="psrenergy" data-repo="psr_lakehouse">
+  <span class="w-8 flex items-center justify-around shrink-0 text-3xl">
+    <iconify-icon icon="simple-icons:github"></iconify-icon>
+  </span>
+  <span class="flex-grow px-2 break-all">
+    
+    
+      <span>psr_lakehouse</span>
+    
+    <span class="flex text-sm repo-stats-count">
+      <span class="flex items-center pr-3">
+        <iconify-icon icon="lucide:star"></iconify-icon>
+        <strong class="js-repo-stars ml-1">0</strong>
+      </span>
+      <span class="flex items-center">
+        <iconify-icon icon="lucide:git-fork"></iconify-icon>
+        <strong class="js-repo-forks ml-1">0</strong>
+      </span>
+    </span>
+  </span>
+</a><div class="edit-this-page">
+  <a href="https://github.com/psrenergy/psr_lakehouse/blob/main/docs/registry.rst">Edit this page</a>
+</div><div id="ethical-ad-placement" data-ea-publisher="readthedocs"></div></div>
+  </aside>
+  <div class="rside-overlay js-menu" role="button" aria-label="Close Table of Contents" aria-controls="rside" aria-expanded="false"></div>
+  <main class="sy-main w-full max-sm:max-w-full print:pt-6">
+<div class="sy-breadcrumbs" role="navigation">
+  <div class="sy-breadcrumbs-inner flex items-center">
+    <div class="md:hidden mr-3">
+      <button class="js-menu" aria-label="Menu" type="button" aria-controls="lside" aria-expanded="false">
+        <i class="i-lucide menu"></i>
+      </button>
+    </div>
+    <ol class="flex-1" itemscope itemtype="https://schema.org/BreadcrumbList"><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="index.html"><span itemprop="name">PSR Lakehouse</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="1" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <strong itemprop="name">Registries</strong>
+        <meta itemprop="position" content="2" />
+      </li></ol>
+    <div class="xl:hidden ml-1">
+      <button class="js-menu" aria-label="Show table of contents" type="button" aria-controls="rside"
+        aria-expanded="false">
+        <i class="i-lucide outdent"></i>
+      </button>
+    </div>
+  </div>
+</div><div class="flex flex-col break-words justify-between">
+      <div class="relative min-w-0 max-w-6xl px-6 pb-6 pt-8 xl:px-12">
+  <div class="copy-page-wrapper relative pb-4 lg:absolute lg:top-8 lg:right-6 xl:right-12">
+  <div id="copy-page-trigger">
+    <button
+      type="button"
+      class="js-copy px-3 py-1 inline-flex items-center gap-1"
+      data-url="https://raw.githubusercontent.com/psrenergy/psr_lakehouse/refs/heads/main/docs/registry.rst.txt"
+    >
+      <i class="i-lucide" data-icon="copy"></i>
+      <span>Copy page</span>
+    </button>
+    <button class="js-menu px-2 py-1" type="button" aria-label="More actions"
+      aria-haspopup="menu" aria-expanded="false" aria-controls="copy-page-content">
+      <i class="i-lucide chevron-down"></i>
+    </button>
+  </div>
+  <div id="copy-page-content" role="menu" aria-orientation="vertical" aria-hidden="true">
+    <div role="presentation">
+      <div class="flex flex-col" role="group">
+        <button class="js-copy" type="button" role="menuitem"
+          data-url="https://raw.githubusercontent.com/psrenergy/psr_lakehouse/refs/heads/main/docs/registry.rst.txt">
+          <span class="iconify-icon">
+            <i class="i-lucide" data-icon="copy"></i>
+          </span>
+          <span>Copy page</span>
+        </button>
+        <a role="menuitem" href="https://raw.githubusercontent.com/psrenergy/psr_lakehouse/refs/heads/main/docs/registry.rst.txt" target="_blank" rel="nofollow"><iconify-icon icon="bi:code-slash"></iconify-icon>
+            <span>View Source</span></a><a role="menuitem" href="https://chatgpt.com/?hints=search&q=Read%20https%3A//raw.githubusercontent.com/psrenergy/psr_lakehouse/refs/heads/main/docs/registry.rst.txt%20so%20I%20can%20ask%20questions%20about%20it." target="_blank" rel="nofollow">
+          <iconify-icon icon="bi:openai"></iconify-icon>
+          <span>Open in ChatGPT</span>
+        </a><a role="menuitem" href="https://claude.ai/new?q=Read%20https%3A//raw.githubusercontent.com/psrenergy/psr_lakehouse/refs/heads/main/docs/registry.rst.txt%20so%20I%20can%20ask%20questions%20about%20it." target="_blank" rel="nofollow">
+          <iconify-icon icon="bi:claude"></iconify-icon>
+          <span>Open in Claude</span>
+        </a></div>
+    </div>
+  </div>
+</div><article class="yue" role="main">
+          <section id="registries">
+<h1>Registries<a class="headerlink" href="#registries" title="Link to this heading">#</a></h1>
+<p>A PSR registry maps one data source as a graph. The nodes are
+its entities, such as generators, plant sets, substations and companies, and the edges are the
+relations between them. It also keeps every code and name each entity has gone by. You can use it
+to see how entities connect, translate between a source’s codes, and trace how those connections
+have changed.</p>
+<p>Each registry is spread over four tables: <code class="docutils literal notranslate"><span class="pre">psr_&lt;source&gt;_entity</span></code>, <code class="docutils literal notranslate"><span class="pre">_identifier</span></code>, <code class="docutils literal notranslate"><span class="pre">_label</span></code>
+and <code class="docutils literal notranslate"><span class="pre">_relation</span></code>. <code class="docutils literal notranslate"><span class="pre">fetch_registry()</span></code> loads it whole, in two queries, so everything after is local, except old names, which <code class="docutils literal notranslate"><span class="pre">fetch_names()</span></code> queries.</p>
+<section id="the-ons-registry">
+<h2>The ONS registry<a class="headerlink" href="#the-ons-registry" title="Link to this heading">#</a></h2>
+<p>Each box is an entity kind and each arrow a relation kind, drawn from the relation’s parent to its
+child: a company owns a generator, a plant set holds it, a generator has units. It is drawn around a
+generator, so a company or a substation appears once for each relation it has.</p>
+<pre align="center" class="mermaid align-center">
+        flowchart LR
+    C1[company] --&gt;|owner| G[generator]
+    C1 --&gt;|operator| G
+    PS[plant_set] --&gt;|plant_set_member| G
+    C2[company] --&gt;|operator| PS
+    S1[substation] --&gt;|substation_plant_set| PS
+    SPG[small_plant_group] --&gt;|small_plant_group_member| G
+    ER[equivalent_reservoir] --&gt;|equivalent_reservoir_member| R[reservoir]
+    R --&gt;|reservoir_generator| G
+    C3[company] --&gt;|owner| S2[substation]
+    S2 --&gt;|substation_generator| G
+    S2 --&gt;|line_from, line_to| TL[transmission_line]
+    C4[company] --&gt;|owner| TL
+    G --&gt;|generator_generator_unit| GU[generator_unit]
+
+    classDef company fill:#e5e7eb,stroke:#6b7280,color:#111
+    classDef group fill:#fde68a,stroke:#b45309,color:#111
+    classDef water fill:#a5f3fc,stroke:#0e7490,color:#111
+    classDef substation fill:#bfdbfe,stroke:#1d4ed8,color:#111
+    classDef line fill:#f3f4f6,stroke:#9ca3af,color:#111
+    classDef generator fill:#86efac,stroke:#15803d,color:#111,font-weight:bold
+    classDef unit fill:#d9f99d,stroke:#65a30d,color:#111
+    class C1,C2,C3,C4 company
+    class PS,SPG group
+    class ER,R water
+    class S1,S2 substation
+    class TL line
+    class G generator
+    class GU unit
+    </pre><p>A transmission line has two relations to substations, one for each end: <code class="docutils literal notranslate"><span class="pre">line_from</span></code> and
+<code class="docutils literal notranslate"><span class="pre">line_to</span></code>.</p>
+<p>The codes each entity kind goes by, the code columns of <code class="docutils literal notranslate"><span class="pre">get_entities()</span></code>:</p>
+<div class="table-wrapper docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Entity kind</p></th>
+<th class="head"><p>Codes</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">generator</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ceg_core</span></code>, <code class="docutils literal notranslate"><span class="pre">ons_id</span></code>, <code class="docutils literal notranslate"><span class="pre">planning_code_thermal</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">generator_unit</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">equipment_code</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">plant_set</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ons_id</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">small_plant_group</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ons_id</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">reservoir</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ons_id</span></code>, <code class="docutils literal notranslate"><span class="pre">planning_code_hydro</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">substation</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">substation_id</span></code>, <code class="docutils literal notranslate"><span class="pre">station_id</span></code>, <code class="docutils literal notranslate"><span class="pre">bus</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">transmission_line</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">equipment_code</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">company</span></code></p></td>
+<td><p>none: found by name</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">equivalent_reservoir</span></code></p></td>
+<td><p>none: found by name</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The registry itself is the reference: <code class="docutils literal notranslate"><span class="pre">list_entity_kinds()</span></code>, <code class="docutils literal notranslate"><span class="pre">list_relation_kinds()</span></code> and
+<code class="docutils literal notranslate"><span class="pre">list_identifier_kinds()</span></code> give what it holds today.</p>
+</section>
+<section id="loading-a-registry">
+<h2>Loading a registry<a class="headerlink" href="#loading-a-registry" title="Link to this heading">#</a></h2>
+<section id="list-registries">
+<h3>list_registries()<a class="headerlink" href="#list-registries" title="Link to this heading">#</a></h3>
+<p>List the registries <code class="docutils literal notranslate"><span class="pre">fetch_registry()</span></code> can load: one per <code class="docutils literal notranslate"><span class="pre">psr_&lt;source&gt;_entity</span></code> table your
+plan includes.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="k">def</span><span class="w"> </span><span class="nf">list_registries</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</span></pre></div>
+</div>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">client</span><span class="o">.</span><span class="n">list_registries</span><span class="p">()</span>   <span class="c1"># ["ons"]</span>
+</span></pre></div>
+</div>
+</section>
+<section id="fetch-registry">
+<h3>fetch_registry()<a class="headerlink" href="#fetch-registry" title="Link to this heading">#</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="k">def</span><span class="w"> </span><span class="nf">fetch_registry</span><span class="p">(</span>
+</span><span data-line="2">    <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">current_relations_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">page_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10000</span><span class="p">,</span> <span class="n">timeout</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">600</span>
+</span><span data-line="3"><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Registry</span>
+</span></pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">source</span></code> is the registry, e.g. <code class="docutils literal notranslate"><span class="pre">&quot;ons&quot;</span></code>; <code class="docutils literal notranslate"><span class="pre">list_registries()</span></code> lists them, and a source not
+among them raises with that list.</p>
+<p><code class="docutils literal notranslate"><span class="pre">current_relations_only=False</span></code> also loads the relations the source no longer publishes (a
+generator keeps a relation to every set it has been in). Codes are always loaded in full, old
+ones too; names only as they are now.</p>
+</section>
+</section>
+<section id="the-registry">
+<h2>The Registry<a class="headerlink" href="#the-registry" title="Link to this heading">#</a></h2>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">list_entity_kinds()</span></code>, <code class="docutils literal notranslate"><span class="pre">list_relation_kinds()</span></code>, <code class="docutils literal notranslate"><span class="pre">list_identifier_kinds()</span></code> - the values
+the methods below take. An unknown kind raises with the list.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">get_entities(entity_kind=None)</span></code> - one row per entity of a kind (or all): <code class="docutils literal notranslate"><span class="pre">entity_id</span></code>,
+<code class="docutils literal notranslate"><span class="pre">entity_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code>, and one column per kind of code it goes by now (e.g. <code class="docutils literal notranslate"><span class="pre">ons_id</span></code>,
+<code class="docutils literal notranslate"><span class="pre">ceg_core</span></code>)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">get_relations(entity_id,</span> <span class="pre">relation_kind=None)</span></code> - the relations of an id, a list or a Series of
+ids, seen from the entity: <code class="docutils literal notranslate"><span class="pre">entity_id</span></code>, <code class="docutils literal notranslate"><span class="pre">relation_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">role</span></code> (<code class="docutils literal notranslate"><span class="pre">&quot;child&quot;</span></code> where the
+entity is the relation’s child, as a generator in its plant set; <code class="docutils literal notranslate"><span class="pre">&quot;parent&quot;</span></code> where it is the
+parent, as a generator over its units), <code class="docutils literal notranslate"><span class="pre">related_id</span></code>, <code class="docutils literal notranslate"><span class="pre">related_entity_kind</span></code>,
+<code class="docutils literal notranslate"><span class="pre">related_name</span></code> and <code class="docutils literal notranslate"><span class="pre">is_current</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">identifier_table</span></code> - one row per code any entity has carried, old ones too: <code class="docutils literal notranslate"><span class="pre">entity_id</span></code>,
+<code class="docutils literal notranslate"><span class="pre">entity_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">identifier_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">identifier</span></code> and <code class="docutils literal notranslate"><span class="pre">is_preferred</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fetch_names(entity_id)</span></code> - every name an id, a list or a Series of ids has been published
+under, queried from the API: <code class="docutils literal notranslate"><span class="pre">entity_id</span></code>, <code class="docutils literal notranslate"><span class="pre">entity_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code> and <code class="docutils literal notranslate"><span class="pre">is_preferred</span></code>
+(current name first). The registry keeps no dates, so older names are in no particular order</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">relation_table</span></code> - one row per relation: <code class="docutils literal notranslate"><span class="pre">relation_kind</span></code>, <code class="docutils literal notranslate"><span class="pre">parent_id</span></code>, <code class="docutils literal notranslate"><span class="pre">child_id</span></code>,
+<code class="docutils literal notranslate"><span class="pre">is_current</span></code></p></li>
+</ul>
+</section>
+<section id="examples">
+<h2>Examples<a class="headerlink" href="#examples" title="Link to this heading">#</a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">from</span><span class="w"> </span><span class="nn">psr.lakehouse</span><span class="w"> </span><span class="kn">import</span> <span class="n">client</span>
+</span><span data-line="2">
+</span><span data-line="3"><span class="n">reg</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">fetch_registry</span><span class="p">(</span><span class="s2">"ons"</span><span class="p">)</span>
+</span></pre></div>
+</div>
+<section id="find-an-entity-by-a-code">
+<h3>Find an entity by a code<a class="headerlink" href="#find-an-entity-by-a-code" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">identifier_table</span></code> holds old codes too, and one code can belong to several entities, here a
+generator and a substation:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">ids</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">identifier_table</span>
+</span><span data-line="2"><span class="n">ids</span><span class="p">[</span><span class="n">ids</span><span class="o">.</span><span class="n">identifier</span> <span class="o">==</span> <span class="s2">"PRIT60"</span><span class="p">]</span>
+</span></pre></div>
+</div>
+</section>
+<section id="translate-between-codes">
+<h3>Translate between codes<a class="headerlink" href="#translate-between-codes" title="Link to this heading">#</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">generators</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_entities</span><span class="p">(</span><span class="s2">"generator"</span><span class="p">)</span>
+</span><span data-line="2"><span class="n">generators</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">generators</span><span class="o">.</span><span class="n">ons_id</span> <span class="o">==</span> <span class="s2">"RNSDO3"</span><span class="p">,</span> <span class="s2">"ceg_core"</span><span class="p">]</span>
+</span></pre></div>
+</div>
+</section>
+<section id="follow-the-graph">
+<h3>Follow the graph<a class="headerlink" href="#follow-the-graph" title="Link to this heading">#</a></h3>
+<p>One call per hop: each generator’s plant set, then the substation each set connects to.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">sets</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_relations</span><span class="p">(</span><span class="n">generators</span><span class="o">.</span><span class="n">entity_id</span><span class="p">,</span> <span class="s2">"plant_set_member"</span><span class="p">)</span>
+</span><span data-line="2"><span class="n">substations</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_relations</span><span class="p">(</span><span class="n">sets</span><span class="o">.</span><span class="n">related_id</span><span class="o">.</span><span class="n">unique</span><span class="p">(),</span> <span class="s2">"substation_plant_set"</span><span class="p">)</span>
+</span></pre></div>
+</div>
+<p>The two ends of transmission lines, and who owns the substations:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">lines</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_entities</span><span class="p">(</span><span class="s2">"transmission_line"</span><span class="p">)</span>
+</span><span data-line="2"><span class="n">ends</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_relations</span><span class="p">(</span><span class="n">lines</span><span class="o">.</span><span class="n">entity_id</span><span class="p">)</span>
+</span><span data-line="3"><span class="n">ends</span> <span class="o">=</span> <span class="n">ends</span><span class="p">[</span><span class="n">ends</span><span class="o">.</span><span class="n">relation_kind</span><span class="o">.</span><span class="n">isin</span><span class="p">([</span><span class="s2">"line_from"</span><span class="p">,</span> <span class="s2">"line_to"</span><span class="p">])]</span>
+</span><span data-line="4">
+</span><span data-line="5"><span class="n">owners</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_relations</span><span class="p">(</span><span class="n">reg</span><span class="o">.</span><span class="n">get_entities</span><span class="p">(</span><span class="s2">"substation"</span><span class="p">)</span><span class="o">.</span><span class="n">entity_id</span><span class="p">,</span> <span class="s2">"owner"</span><span class="p">)</span>
+</span><span data-line="6"><span class="n">owners</span><span class="o">.</span><span class="n">related_name</span><span class="o">.</span><span class="n">value_counts</span><span class="p">()</span>
+</span></pre></div>
+</div>
+</section>
+<section id="old-names-and-relations">
+<h3>Old names and relations<a class="headerlink" href="#old-names-and-relations" title="Link to this heading">#</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">reg</span><span class="o">.</span><span class="n">fetch_names</span><span class="p">(</span><span class="mi">1234</span><span class="p">)</span>   <span class="c1"># every name entity 1234 has had, current first</span>
+</span><span data-line="2">
+</span><span data-line="3"><span class="n">history</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">fetch_registry</span><span class="p">(</span><span class="s2">"ons"</span><span class="p">,</span> <span class="n">current_relations_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span data-line="4"><span class="n">history</span><span class="o">.</span><span class="n">relation_table</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">"not is_current"</span><span class="p">)</span>   <span class="c1"># relations the ONS no longer publishes</span>
+</span></pre></div>
+</div>
+</section>
+<section id="plot-an-entity-s-surroundings">
+<h3>Plot an entity’s surroundings<a class="headerlink" href="#plot-an-entity-s-surroundings" title="Link to this heading">#</a></h3>
+<p>The registry loads into <a class="reference external" href="https://networkx.org">networkx</a>, which finds paths and neighbourhoods
+and draws them with matplotlib (neither is a dependency of this package). Here, the Xingó hydro
+plant: its units, labelled by their codes, its substation, and the substations its lines reach.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
+</span><span data-line="2"><span class="kn">import</span><span class="w"> </span><span class="nn">networkx</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nx</span>
+</span><span data-line="3">
+</span><span data-line="4"><span class="n">entities</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_entities</span><span class="p">()</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"entity_id"</span><span class="p">)</span>
+</span><span data-line="5">
+</span><span data-line="6"><span class="c1"># Plants, their units and substations, and the lines between substations. Not owners or</span>
+</span><span data-line="7"><span class="c1"># plant sets: through them, a plant reaches every generator of its company or set.</span>
+</span><span data-line="8"><span class="n">kinds</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"generator_generator_unit"</span><span class="p">,</span> <span class="s2">"substation_generator"</span><span class="p">,</span> <span class="s2">"line_from"</span><span class="p">,</span> <span class="s2">"line_to"</span><span class="p">]</span>
+</span><span data-line="9"><span class="n">relations</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">relation_table</span><span class="p">[</span><span class="n">reg</span><span class="o">.</span><span class="n">relation_table</span><span class="o">.</span><span class="n">relation_kind</span><span class="o">.</span><span class="n">isin</span><span class="p">(</span><span class="n">kinds</span><span class="p">)]</span>
+</span><span data-line="10"><span class="n">graph</span> <span class="o">=</span> <span class="n">nx</span><span class="o">.</span><span class="n">from_pandas_edgelist</span><span class="p">(</span><span class="n">relations</span><span class="p">,</span> <span class="s2">"parent_id"</span><span class="p">,</span> <span class="s2">"child_id"</span><span class="p">)</span>
+</span><span data-line="11">
+</span><span data-line="12"><span class="n">xingo</span> <span class="o">=</span> <span class="n">entities</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">"entity_kind == 'generator' and name == 'XINGO'"</span><span class="p">)</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+</span><span data-line="13"><span class="c1"># Three hops: its units and substation, that substation's lines, the substations at their other end.</span>
+</span><span data-line="14"><span class="n">around</span> <span class="o">=</span> <span class="n">entities</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="n">nx</span><span class="o">.</span><span class="n">ego_graph</span><span class="p">(</span><span class="n">graph</span><span class="p">,</span> <span class="n">xingo</span><span class="p">,</span> <span class="n">radius</span><span class="o">=</span><span class="mi">3</span><span class="p">))]</span>
+</span><span data-line="15">
+</span><span data-line="16"><span class="n">colors</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"generator"</span><span class="p">:</span> <span class="s2">"tab:green"</span><span class="p">,</span> <span class="s2">"generator_unit"</span><span class="p">:</span> <span class="s2">"yellowgreen"</span><span class="p">,</span> <span class="s2">"substation"</span><span class="p">:</span> <span class="s2">"tab:blue"</span><span class="p">,</span> <span class="s2">"transmission_line"</span><span class="p">:</span> <span class="s2">"lightgray"</span><span class="p">}</span>
+</span><span data-line="17"><span class="n">units</span> <span class="o">=</span> <span class="n">around</span><span class="o">.</span><span class="n">entity_kind</span> <span class="o">==</span> <span class="s2">"generator_unit"</span>
+</span><span data-line="18"><span class="n">lines</span> <span class="o">=</span> <span class="n">around</span><span class="o">.</span><span class="n">entity_kind</span> <span class="o">==</span> <span class="s2">"transmission_line"</span>
+</span><span data-line="19"><span class="n">labels</span> <span class="o">=</span> <span class="n">around</span><span class="o">.</span><span class="n">equipment_code</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">units</span><span class="p">,</span> <span class="n">around</span><span class="o">.</span><span class="n">name</span><span class="p">)[</span><span class="o">~</span><span class="n">lines</span><span class="p">]</span>
+</span><span data-line="20">
+</span><span data-line="21"><span class="n">subgraph</span> <span class="o">=</span> <span class="n">graph</span><span class="o">.</span><span class="n">subgraph</span><span class="p">(</span><span class="n">around</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
+</span><span data-line="22"><span class="n">fig</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">7</span><span class="p">))</span>
+</span><span data-line="23"><span class="n">nx</span><span class="o">.</span><span class="n">draw_networkx</span><span class="p">(</span>
+</span><span data-line="24">    <span class="n">subgraph</span><span class="p">,</span>
+</span><span data-line="25">    <span class="n">nx</span><span class="o">.</span><span class="n">spring_layout</span><span class="p">(</span><span class="n">subgraph</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">7</span><span class="p">),</span>
+</span><span data-line="26">    <span class="n">ax</span><span class="o">=</span><span class="n">ax</span><span class="p">,</span>
+</span><span data-line="27">    <span class="n">nodelist</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">around</span><span class="o">.</span><span class="n">index</span><span class="p">),</span>
+</span><span data-line="28">    <span class="n">node_color</span><span class="o">=</span><span class="n">around</span><span class="o">.</span><span class="n">entity_kind</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">colors</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span>
+</span><span data-line="29">    <span class="n">node_size</span><span class="o">=</span><span class="n">lines</span><span class="o">.</span><span class="n">map</span><span class="p">({</span><span class="kc">True</span><span class="p">:</span> <span class="mi">60</span><span class="p">,</span> <span class="kc">False</span><span class="p">:</span> <span class="mi">500</span><span class="p">})</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span>
+</span><span data-line="30">    <span class="n">labels</span><span class="o">=</span><span class="n">labels</span><span class="o">.</span><span class="n">to_dict</span><span class="p">(),</span>
+</span><span data-line="31">    <span class="n">font_size</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
+</span><span data-line="32"><span class="p">)</span>
+</span><span data-line="33"><span class="n">ax</span><span class="o">.</span><span class="n">legend</span><span class="p">(</span><span class="n">handles</span><span class="o">=</span><span class="p">[</span><span class="n">plt</span><span class="o">.</span><span class="n">Line2D</span><span class="p">([],</span> <span class="p">[],</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"o"</span><span class="p">,</span> <span class="n">ls</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="n">c</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">k</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">colors</span><span class="o">.</span><span class="n">items</span><span class="p">()],</span> <span class="n">loc</span><span class="o">=</span><span class="s2">"lower left"</span><span class="p">)</span>
+</span><span data-line="34"><span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"Xingó: its units, its substation and the substations its lines reach"</span><span class="p">)</span>
+</span><span data-line="35"><span class="n">ax</span><span class="o">.</span><span class="n">margins</span><span class="p">(</span><span class="mf">0.1</span><span class="p">)</span>
+</span><span data-line="36"><span class="n">ax</span><span class="o">.</span><span class="n">axis</span><span class="p">(</span><span class="s2">"off"</span><span class="p">)</span>
+</span><span data-line="37"><span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</span></pre></div>
+</div>
+<img alt="Xingó, its six units, the USINA XINGO substation and the five substations its lines reach" src="_images/registry_xingo.png" />
+</section>
+</section>
+<section id="linking-to-other-ons-datasets">
+<h2>Linking to other ONS datasets<a class="headerlink" href="#linking-to-other-ons-datasets" title="Link to this heading">#</a></h2>
+<p>The registry’s codes are the keys ONS’s own datasets use, so it translates between them and tells
+you which rows of one dataset go with which of another:</p>
+<div class="table-wrapper docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Entity kind</p></th>
+<th class="head"><p>Code</p></th>
+<th class="head"><p>Dataset and column</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">generator</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ons_id</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ons_power_plant_hourly_generation.ons_id</span></code>, and the
+<code class="docutils literal notranslate"><span class="pre">ons_id</span></code> of other plant datasets</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">substation</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">substation_id</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ons_substation.substation_id</span></code>, with its coordinates</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">transmission_line</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">equipment_code</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ons_transmission_line.equipment_code</span></code>, with its length
+and capacity</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A plant’s generation, by its <code class="docutils literal notranslate"><span class="pre">ons_id</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">plant</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_entities</span><span class="p">(</span><span class="s2">"generator"</span><span class="p">)</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">"name == 'XINGO'"</span><span class="p">)</span>
+</span><span data-line="2"><span class="n">generation</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">fetch_dataframe</span><span class="p">(</span>
+</span><span data-line="3">    <span class="s2">"ons_power_plant_hourly_generation"</span><span class="p">,</span>
+</span><span data-line="4">    <span class="n">data_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"reference_date"</span><span class="p">,</span> <span class="s2">"generation"</span><span class="p">],</span>
+</span><span data-line="5">    <span class="n">filters</span><span class="o">=</span><span class="p">{</span><span class="s2">"ons_id"</span><span class="p">:</span> <span class="n">plant</span><span class="o">.</span><span class="n">ons_id</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">]},</span>
+</span><span data-line="6">    <span class="n">start_reference_date</span><span class="o">=</span><span class="s2">"2026-12-01"</span><span class="p">,</span>
+</span><span data-line="7">    <span class="n">end_reference_date</span><span class="o">=</span><span class="s2">"2026-12-07"</span><span class="p">,</span>
+</span><span data-line="8"><span class="p">)</span>
+</span></pre></div>
+</div>
+<section id="map-a-plant-s-connections">
+<h3>Map a plant’s connections<a class="headerlink" href="#map-a-plant-s-connections" title="Link to this heading">#</a></h3>
+<p>The registry says which substations Xingó’s lines reach; <code class="docutils literal notranslate"><span class="pre">ons_substation</span></code> says where they are and
+<code class="docutils literal notranslate"><span class="pre">ons_transmission_line</span></code> how long each line is. Drawn with <a class="reference external" href="https://plotly.com/python/">plotly</a>
+(not a dependency of this package) on an OpenStreetMap background, each line straight from one end
+to the other. The plant itself has no coordinates; its substation, <code class="docutils literal notranslate"><span class="pre">USINA</span> <span class="pre">XINGO</span></code>, stands beside it.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="kn">import</span><span class="w"> </span><span class="nn">plotly.graph_objects</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">go</span>
+</span><span data-line="2">
+</span><span data-line="3"><span class="n">xingo</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_entities</span><span class="p">(</span><span class="s2">"generator"</span><span class="p">)</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">"name == 'XINGO'"</span><span class="p">)</span>
+</span><span data-line="4"><span class="n">substation</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_relations</span><span class="p">(</span><span class="n">xingo</span><span class="o">.</span><span class="n">entity_id</span><span class="p">,</span> <span class="s2">"substation_generator"</span><span class="p">)</span><span class="o">.</span><span class="n">related_id</span>
+</span><span data-line="5"><span class="n">lines</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_relations</span><span class="p">(</span><span class="n">substation</span><span class="p">)</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">"related_entity_kind == 'transmission_line'"</span><span class="p">)</span><span class="o">.</span><span class="n">related_id</span>
+</span><span data-line="6"><span class="n">ends</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_relations</span><span class="p">(</span><span class="n">lines</span><span class="p">)</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">"relation_kind in ['line_from', 'line_to']"</span><span class="p">)</span>
+</span><span data-line="7">
+</span><span data-line="8"><span class="c1"># The registry's codes are the keys of ONS's datasets: substation_id for coordinates...</span>
+</span><span data-line="9"><span class="n">codes</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_entities</span><span class="p">(</span><span class="s2">"substation"</span><span class="p">)</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"entity_id"</span><span class="p">)</span><span class="o">.</span><span class="n">substation_id</span>
+</span><span data-line="10"><span class="n">ends</span><span class="p">[</span><span class="s2">"substation_id"</span><span class="p">]</span> <span class="o">=</span> <span class="n">ends</span><span class="o">.</span><span class="n">related_id</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">codes</span><span class="p">)</span>
+</span><span data-line="11"><span class="n">places</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">fetch_dataframe</span><span class="p">(</span>
+</span><span data-line="12">    <span class="s2">"ons_substation"</span><span class="p">,</span>
+</span><span data-line="13">    <span class="n">data_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"substation_id"</span><span class="p">,</span> <span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">],</span>
+</span><span data-line="14">    <span class="n">filters</span><span class="o">=</span><span class="p">{</span><span class="s2">"substation_id"</span><span class="p">:</span> <span class="n">ends</span><span class="o">.</span><span class="n">substation_id</span><span class="o">.</span><span class="n">unique</span><span class="p">()</span><span class="o">.</span><span class="n">tolist</span><span class="p">()},</span>
+</span><span data-line="15"><span class="p">)</span>
+</span><span data-line="16"><span class="n">places</span><span class="o">.</span><span class="n">columns</span> <span class="o">=</span> <span class="p">[</span><span class="n">column</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"."</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">places</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
+</span><span data-line="17"><span class="n">ends</span> <span class="o">=</span> <span class="n">ends</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">places</span><span class="p">,</span> <span class="n">on</span><span class="o">=</span><span class="s2">"substation_id"</span><span class="p">)</span>
+</span><span data-line="18">
+</span><span data-line="19"><span class="c1"># ...and equipment_code for each line's length.</span>
+</span><span data-line="20"><span class="n">line_codes</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">get_entities</span><span class="p">(</span><span class="s2">"transmission_line"</span><span class="p">)</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"entity_id"</span><span class="p">)</span><span class="o">.</span><span class="n">equipment_code</span>
+</span><span data-line="21"><span class="n">details</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">fetch_dataframe</span><span class="p">(</span>
+</span><span data-line="22">    <span class="s2">"ons_transmission_line"</span><span class="p">,</span>
+</span><span data-line="23">    <span class="n">data_columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"equipment_code"</span><span class="p">,</span> <span class="s2">"transmission_line_name"</span><span class="p">,</span> <span class="s2">"length_km"</span><span class="p">],</span>
+</span><span data-line="24">    <span class="n">filters</span><span class="o">=</span><span class="p">{</span><span class="s2">"equipment_code"</span><span class="p">:</span> <span class="n">line_codes</span><span class="p">[</span><span class="n">lines</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()},</span>
+</span><span data-line="25"><span class="p">)</span>
+</span><span data-line="26"><span class="n">details</span><span class="o">.</span><span class="n">columns</span> <span class="o">=</span> <span class="p">[</span><span class="n">column</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"."</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">details</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
+</span><span data-line="27"><span class="n">ends</span> <span class="o">=</span> <span class="n">ends</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">details</span><span class="p">,</span> <span class="n">left_on</span><span class="o">=</span><span class="n">ends</span><span class="o">.</span><span class="n">entity_id</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">line_codes</span><span class="p">),</span> <span class="n">right_on</span><span class="o">=</span><span class="s2">"equipment_code"</span><span class="p">)</span>
+</span><span data-line="28">
+</span><span data-line="29"><span class="n">fig</span> <span class="o">=</span> <span class="n">go</span><span class="o">.</span><span class="n">Figure</span><span class="p">()</span>
+</span><span data-line="30"><span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">ends</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"entity_id"</span><span class="p">):</span>
+</span><span data-line="31">    <span class="n">fig</span><span class="o">.</span><span class="n">add_trace</span><span class="p">(</span><span class="n">go</span><span class="o">.</span><span class="n">Scattermap</span><span class="p">(</span>
+</span><span data-line="32">        <span class="n">lat</span><span class="o">=</span><span class="n">line</span><span class="o">.</span><span class="n">latitude</span><span class="p">,</span> <span class="n">lon</span><span class="o">=</span><span class="n">line</span><span class="o">.</span><span class="n">longitude</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"lines"</span><span class="p">,</span> <span class="n">line_width</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
+</span><span data-line="33">        <span class="n">name</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">' '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">transmission_line_name</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">split</span><span class="p">())</span><span class="si">}</span><span class="s2"> - </span><span class="si">{</span><span class="n">line</span><span class="o">.</span><span class="n">length_km</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2"> km"</span><span class="p">,</span>
+</span><span data-line="34">    <span class="p">))</span>
+</span><span data-line="35"><span class="n">stations</span> <span class="o">=</span> <span class="n">ends</span><span class="o">.</span><span class="n">drop_duplicates</span><span class="p">(</span><span class="s2">"related_id"</span><span class="p">)</span>
+</span><span data-line="36"><span class="n">fig</span><span class="o">.</span><span class="n">add_trace</span><span class="p">(</span><span class="n">go</span><span class="o">.</span><span class="n">Scattermap</span><span class="p">(</span>
+</span><span data-line="37">    <span class="n">lat</span><span class="o">=</span><span class="n">stations</span><span class="o">.</span><span class="n">latitude</span><span class="p">,</span> <span class="n">lon</span><span class="o">=</span><span class="n">stations</span><span class="o">.</span><span class="n">longitude</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"markers+text"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"Substations"</span><span class="p">,</span>
+</span><span data-line="38">    <span class="n">text</span><span class="o">=</span><span class="n">stations</span><span class="o">.</span><span class="n">related_name</span><span class="p">,</span> <span class="n">textposition</span><span class="o">=</span><span class="s2">"top right"</span><span class="p">,</span> <span class="n">marker_size</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span> <span class="n">marker_color</span><span class="o">=</span><span class="s2">"black"</span><span class="p">,</span>
+</span><span data-line="39"><span class="p">))</span>
+</span><span data-line="40"><span class="n">fig</span><span class="o">.</span><span class="n">update_layout</span><span class="p">(</span>
+</span><span data-line="41">    <span class="n">map_style</span><span class="o">=</span><span class="s2">"carto-positron"</span><span class="p">,</span>
+</span><span data-line="42">    <span class="n">map_center</span><span class="o">=</span><span class="p">{</span><span class="s2">"lat"</span><span class="p">:</span> <span class="n">stations</span><span class="o">.</span><span class="n">latitude</span><span class="o">.</span><span class="n">mean</span><span class="p">(),</span> <span class="s2">"lon"</span><span class="p">:</span> <span class="n">stations</span><span class="o">.</span><span class="n">longitude</span><span class="o">.</span><span class="n">mean</span><span class="p">()},</span>
+</span><span data-line="43">    <span class="n">map_zoom</span><span class="o">=</span><span class="mi">6</span><span class="p">,</span>
+</span><span data-line="44">    <span class="c1"># No zooming or panning out of the region, 4 degrees around the substations.</span>
+</span><span data-line="45">    <span class="n">map_bounds</span><span class="o">=</span><span class="p">{</span>
+</span><span data-line="46">        <span class="s2">"west"</span><span class="p">:</span> <span class="n">stations</span><span class="o">.</span><span class="n">longitude</span><span class="o">.</span><span class="n">min</span><span class="p">()</span> <span class="o">-</span> <span class="mi">4</span><span class="p">,</span> <span class="s2">"east"</span><span class="p">:</span> <span class="n">stations</span><span class="o">.</span><span class="n">longitude</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">+</span> <span class="mi">4</span><span class="p">,</span>
+</span><span data-line="47">        <span class="s2">"south"</span><span class="p">:</span> <span class="n">stations</span><span class="o">.</span><span class="n">latitude</span><span class="o">.</span><span class="n">min</span><span class="p">()</span> <span class="o">-</span> <span class="mi">4</span><span class="p">,</span> <span class="s2">"north"</span><span class="p">:</span> <span class="n">stations</span><span class="o">.</span><span class="n">latitude</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">+</span> <span class="mi">4</span><span class="p">,</span>
+</span><span data-line="48">    <span class="p">},</span>
+</span><span data-line="49">    <span class="n">legend</span><span class="o">=</span><span class="p">{</span><span class="s2">"x"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"bgcolor"</span><span class="p">:</span> <span class="s2">"rgba(255,255,255,0.8)"</span><span class="p">},</span>
+</span><span data-line="50">    <span class="n">margin</span><span class="o">=</span><span class="p">{</span><span class="s2">"l"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s2">"t"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">:</span> <span class="mi">0</span><span class="p">},</span>
+</span><span data-line="51"><span class="p">)</span>
+</span><span data-line="52"><span class="n">fig</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</span></pre></div>
+</div>
+<iframe src="_static/registry_xingo_map.html" title="Map of Xingó and the substations its lines reach"
+        width="100%" height="600" style="border: none"></iframe></section>
+</section>
+<section id="without-loading-the-registry">
+<h2>Without loading the registry<a class="headerlink" href="#without-loading-the-registry" title="Link to this heading">#</a></h2>
+<p>For a one-off lookup, query a table directly:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">client</span><span class="o">.</span><span class="n">fetch_dataframe</span><span class="p">(</span><span class="s2">"psr_ons_identifier"</span><span class="p">,</span> <span class="n">filters</span><span class="o">=</span><span class="p">{</span><span class="s2">"value"</span><span class="p">:</span> <span class="s2">"PRIT60"</span><span class="p">})</span>
+</span></pre></div>
+</div>
+</section>
+</section>
+
+        </article><button class="back-to-top" type="button">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+  </svg>
+  <span>Back to top</span>
+</button><div class="navigation flex print:hidden"><div class="navigation-prev">
+    <a href="examples.html">
+      <i class="i-lucide chevron-left"></i>
+      <div class="page-info">
+        <span>Previous</span><div class="title">Advanced Examples</div></div>
+    </a>
+  </div><div class="navigation-next">
+    <a href="api.html">
+      <div class="page-info">
+        <span>Next</span>
+        <div class="title">API Reference</div>
+      </div>
+      <i class="i-lucide chevron-right"></i>
+    </a>
+  </div></div></div>
+    </div>
+  </main>
+</div>
+<footer class="sy-foot">
+  <div class="sy-foot-inner sy-container mx-auto">
+    <div class="sy-foot-reserved md:flex justify-between items-center">
+      <div class="sy-foot-copyright"><p>2026, PSR</p>
+  
+  <p>
+    Made with
+    
+    <a href="https://www.sphinx-doc.org/">Sphinx</a> and
+    
+    <a href="https://shibuya.lepture.com">Shibuya theme</a>.
+  </p>
+</div>
+      <div class="sy-foot-socials">
+  <a href="https://github.com/psrenergy/psr_lakehouse" aria-label="GitHub">
+    <iconify-icon icon="simple-icons:github"></iconify-icon>
+  </a></div>
+    </div>
+  </div>
+</footer>
+      <script src="_static/documentation_options.js?v=5929fcd5"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="_static/shibuya.js?v=50760d75"></script>
+      <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.12.1/dist/mermaid.esm.min.mjs";
+
+
+
+
+
+const initStyles = () => {
+    const defaultStyle = document.createElement('style');
+    defaultStyle.textContent = "pre.mermaid {\n    /* Same as .mermaid-container > pre */\n    display: block;\n    width: 100%;\n}\n\npre.mermaid > svg {\n    /* Same as .mermaid-container > pre > svg */\n    height: 500px;\n    width: 100%;\n    max-width: 100% !important;\n}";
+    document.head.appendChild(defaultStyle);
+
+    const fullscreenStyle = document.createElement('style');
+    fullscreenStyle.textContent = ".mermaid-container {\n    position: relative;\n    display: flex;\n    flex-direction: row;\n    width: 100%;\n}\n\n.mermaid-container > pre {\n    display: block;\n    width: 100%;\n}\n\n.mermaid-container > pre > svg {\n    height: 500px;\n    width: 100%;\n    max-width: 100% !important;\n}\n\n.mermaid-fullscreen-btn {\n    position: absolute;\n    width: 28px;\n    height: 28px;\n    background: rgba(255, 255, 255, 0.95);\n    border: 1px solid rgba(0, 0, 0, 0.3);\n    border-radius: 4px;\n    cursor: pointer;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    transition: all 0.2s;\n    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);\n    font-size: 14px;\n    line-height: 1;\n    padding: 0;\n    color: #333;\n}\n\n.mermaid-fullscreen-btn:hover {\n    opacity: 100% !important;\n    background: rgba(255, 255, 255, 1);\n    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);\n    transform: scale(1.1);\n}\n\n.mermaid-fullscreen-btn.dark-theme {\n    background: rgba(50, 50, 50, 0.95);\n    border: 1px solid rgba(255, 255, 255, 0.3);\n    color: #e0e0e0;\n}\n\n.mermaid-fullscreen-btn.dark-theme:hover {\n    background: rgba(60, 60, 60, 1);\n    box-shadow: 0 3px 10px rgba(255, 255, 255, 0.2);\n}\n\n.mermaid-fullscreen-modal {\n    display: none;\n    position: fixed !important;\n    top: 0 !important;\n    left: 0 !important;\n    width: 95vw;\n    height: 100vh;\n    background: rgba(255, 255, 255, 0.98);\n    z-index: 9999;\n    padding: 20px;\n    overflow: auto;\n}\n\n.mermaid-fullscreen-modal.dark-theme {\n    background: rgba(0, 0, 0, 0.98);\n}\n\n.mermaid-fullscreen-modal.active {\n    display: flex;\n    align-items: center;\n    justify-content: center;\n}\n\n.mermaid-container-fullscreen {\n    position: relative;\n    width: 95vw;\n    height: 90vh;\n    max-width: 95vw;\n    max-height: 90vh;\n    background: white;\n    border-radius: 8px;\n    padding: 20px;\n    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);\n    overflow: auto;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n}\n\n.mermaid-container-fullscreen.dark-theme {\n    background: #1a1a1a;\n    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);\n}\n\n.mermaid-container-fullscreen pre.mermaid {\n    width: 100%;\n    height: 100%;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n}\n\n.mermaid-container-fullscreen .mermaid svg {\n    height: 100% !important;\n    width: 100% !important;\n    cursor: grab;\n}\n\n.mermaid-fullscreen-close {\n    position: fixed !important;\n    top: 20px !important;\n    right: 20px !important;\n    width: 40px;\n    height: 40px;\n    background: rgba(255, 255, 255, 0.95);\n    border: 1px solid rgba(0, 0, 0, 0.2);\n    border-radius: 50%;\n    cursor: pointer;\n    z-index: 10000;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);\n    transition: all 0.2s;\n    font-size: 24px;\n    line-height: 1;\n    color: #333;\n}\n\n.mermaid-fullscreen-close:hover {\n    background: white;\n    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);\n    transform: scale(1.1);\n}\n\n.mermaid-fullscreen-close.dark-theme {\n    background: rgba(50, 50, 50, 0.95);\n    border: 1px solid rgba(255, 255, 255, 0.2);\n    color: #e0e0e0;\n}\n\n.mermaid-fullscreen-close.dark-theme:hover {\n    background: rgba(60, 60, 60, 1);\n    box-shadow: 0 6px 16px rgba(255, 255, 255, 0.2);\n}\n\n.mermaid-fullscreen-modal .mermaid-fullscreen-btn {\n    display: none !important;\n}";
+    document.head.appendChild(fullscreenStyle);
+}
+
+// Detect if page has dark background
+const isDarkTheme = () => {
+    // We use a set of heuristics:
+    // 1. Check for common dark mode classes or attributes
+    // 2. Check computed background color brightness
+    if (document.documentElement.classList.contains('dark') ||
+        document.documentElement.getAttribute('data-theme') === 'dark' ||
+        document.body.classList.contains('dark') ||
+        document.body.getAttribute('data-theme') === 'dark') {
+        // console.log("Dark theme detected via class/attribute");
+        return true;
+    }
+    if (document.documentElement.classList.contains('light') ||
+        document.documentElement.getAttribute('data-theme') === 'light' ||
+        document.body.classList.contains('light') ||
+        document.body.getAttribute('data-theme') === 'light') {
+        // console.log("Light theme detected via class/attribute");
+        return false;
+    }
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        // console.log("Dark theme detected via prefers-color-scheme");
+        return true;
+    }
+    const bgColor = window.getComputedStyle(document.body).backgroundColor;
+    const match = bgColor.match(/rgb\((\d+),\s*(\d+),\s*(\d+)/);
+    if (match) {
+        const r = parseInt(match[1]);
+        const g = parseInt(match[2]);
+        const b = parseInt(match[3]);
+        const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+        // console.log("Background color brightness:", brightness);
+        return brightness < 128;
+    }
+    // console.log("No dark or light theme detected, defaulting to light theme");
+    return false;
+};
+
+let darkTheme = isDarkTheme();
+let modal = null;
+let modalContent = null;
+let previousScrollOffset = [window.scrollX, window.scrollY];
+let _lazyObserver = null;
+let _renderQueue = Promise.resolve();
+let closeModal = () => {};
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal?.classList.contains('active')) {
+        closeModal();
+    }
+});
+
+// Apply d3 zoom to each SVG. Idempotent: an SVG already wrapped is skipped,
+// so this is safe to call both for the initial batch and for diagrams that
+// render lazily once they become visible.
+const addZoomToSvgs = (svgs) => {
+    svgs.each(function() {
+        if (this.getAttribute('data-zoom-applied') === 'true') return;
+        var svg = d3.select(this);
+        svg.html("<g class='wrapper'>" + svg.html() + "</g>");
+        var inner = svg.select("g");
+        var zoom = d3.zoom().on("zoom", function(event) {
+            inner.attr("transform", event.transform);
+        });
+        svg.call(zoom);
+        this.setAttribute('data-zoom-applied', 'true');
+    });
+};
+
+const runMermaid = async (rerun) => {
+    console.log("Running mermaid diagrams, rerun =", rerun);
+    // clear all existing mermaid charts
+    let all_mermaids = document.querySelectorAll(".mermaid");
+
+    if (rerun) {
+        // Disconnect any previous lazy rendering observer
+        if (_lazyObserver) {
+            _lazyObserver.disconnect();
+            _lazyObserver = null;
+        }
+
+        all_mermaids.forEach((el) => {
+            el.removeAttribute('data-mermaid-deferred');
+            el.removeAttribute('data-mermaid-render-failed');
+            if(!el.hasAttribute("data-original-code")) {
+                // store original code
+                // console.log(`Storing original code for first run: `, el.innerHTML);
+                el.setAttribute('data-original-code', el.innerHTML);
+            }
+            if(el.getAttribute("data-processed") === "true") {
+                // remove and restore original
+                el.removeAttribute("data-processed");
+                // console.log(`Restoring original code for re-run: `, el.getAttribute('data-original-code'));
+                el.innerHTML = el.getAttribute('data-original-code');
+            } else {
+                // store original code
+                // console.log(`Storing original code for re-run: `, el.innerHTML);
+                el.setAttribute('data-original-code', el.innerHTML);
+            }
+        });
+
+        // Separate visible and hidden elements. Mermaid's layout engine measures
+        // text dimensions via the DOM, which fails for elements hidden by a parent
+        // (e.g., Reveal.js non-active slides, sphinx-design unopened tabs),
+        // producing broken SVGs. Render visible elements now, defer hidden ones.
+        const visible = [];
+        const hidden = [];
+        all_mermaids.forEach((el) => {
+            // offsetParent is null for display:none ancestors.
+            // getClientRects().length > 0 catches position:fixed elements
+            // (which also have null offsetParent but are still visible).
+            if (el.offsetParent !== null || el.getClientRects().length > 0) {
+                visible.push(el);
+            } else {
+                hidden.push(el);
+                el.setAttribute('data-mermaid-deferred', 'true');
+            }
+        });
+
+        if (visible.length > 0) {
+            try {
+                await mermaid.run({ nodes: visible });
+            } catch (e) {
+                console.error("Mermaid rendering failed:", e);
+            }
+        }
+
+        // Lazily render hidden elements when they become visible.
+        // Uses a promise chain (_renderQueue) to serialize rendering,
+        // since IntersectionObserver may report multiple entries at once
+        // and mermaid.run() is not safe to call concurrently.
+        if (hidden.length > 0) {
+            if (typeof IntersectionObserver === 'undefined') {
+                console.warn("IntersectionObserver not available; hidden mermaid diagrams will not render.");
+            } else {
+                _renderQueue = Promise.resolve();
+                _lazyObserver = new IntersectionObserver((entries) => {
+                    for (const entry of entries) {
+                        if (entry.isIntersecting && entry.target.getAttribute("data-processed") !== "true") {
+                            _lazyObserver.unobserve(entry.target);
+                            const el = entry.target;
+                            _renderQueue = _renderQueue.then(async () => {
+                                try {
+                                    await mermaid.run({ nodes: [el] });
+                                    el.removeAttribute('data-mermaid-deferred');
+                                    // Apply zoom to the now-rendered diagram, matching
+                                    // the decoration visible diagrams receive.
+                                    if (false) {
+                                        addZoomToSvgs(d3.selectAll("").select(function() {
+                                            return this.querySelector("svg");
+                                        }));
+                                    }
+                                } catch (e) {
+                                    console.error("Mermaid deferred rendering failed:", e);
+                                    el.removeAttribute('data-mermaid-deferred');
+                                    el.setAttribute('data-mermaid-render-failed', 'true');
+                                }
+                            });
+                        }
+                    }
+                });
+                hidden.forEach((el) => _lazyObserver.observe(el));
+            }
+        }
+    }
+
+    all_mermaids = document.querySelectorAll(".mermaid");
+    // Exclude deferred (hidden) and render-failed elements from completion checks
+    const mermaids_active = document.querySelectorAll(".mermaid:not([data-mermaid-deferred]):not([data-mermaid-render-failed])");
+    const mermaids_processed = document.querySelectorAll(".mermaid:not([data-mermaid-deferred]):not([data-mermaid-render-failed])[data-processed='true']");
+
+    if (false) {
+        const mermaids_to_add_zoom = 0 === -1 ? mermaids_active.length : 0;
+        if(mermaids_to_add_zoom > 0) {
+            var svgs = d3.selectAll("").select(function() {
+                return this.querySelector("svg");
+            });
+            // Wait until every active (visible) diagram has rendered. Deferred
+            // diagrams are excluded, so a fixed d3_node_count that counts a
+            // hidden diagram no longer loops forever waiting for its SVG.
+            if(mermaids_active.length !== mermaids_processed.length) {
+                setTimeout(() => runMermaid(false), 200);
+                return;
+            }
+            addZoomToSvgs(svgs);
+        }
+    } else if(mermaids_active.length !== mermaids_processed.length) {
+        // Wait for mermaid to process all diagrams
+        setTimeout(() => runMermaid(false), 200);
+        return;
+    }
+
+    // Stop here if not adding fullscreen capability
+    if (!true) return;
+
+    if (modal !== null ) {
+        // Destroy existing modal
+        modal.remove();
+        modal = null;
+        modalContent = null;
+    }
+
+    modal = document.createElement('div');
+    modal.className = 'mermaid-fullscreen-modal' + (darkTheme ? ' dark-theme' : '');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Fullscreen diagram viewer');
+    modal.innerHTML = `
+        <button class="mermaid-fullscreen-close${darkTheme ? ' dark-theme' : ''}" aria-label="Close fullscreen">✕</button>
+        <div class="mermaid-container-fullscreen${darkTheme ? ' dark-theme' : ''}"></div>
+    `;
+    document.body.appendChild(modal);
+
+    modalContent = modal.querySelector('.mermaid-container-fullscreen');
+    const closeBtn = modal.querySelector('.mermaid-fullscreen-close');
+
+    closeModal = () => {
+        modal.classList.remove('active');
+        modalContent.innerHTML = '';
+        document.body.style.overflow = ''
+        window.scrollTo({left: previousScrollOffset[0], top: previousScrollOffset[1], behavior: 'instant'});
+    };
+
+    closeBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeModal();
+    });
+    document.querySelectorAll('.mermaid').forEach((mermaidDiv) => {
+        if (mermaidDiv.parentNode.classList.contains('mermaid-container') ||
+            mermaidDiv.closest('.mermaid-fullscreen-modal')) {
+            // Already processed, adjust button class if needed
+            const existingBtn = mermaidDiv.parentNode.querySelector('.mermaid-fullscreen-btn');
+            if (existingBtn) {
+                existingBtn.className = 'mermaid-fullscreen-btn' + (darkTheme ? ' dark-theme' : '');
+            }
+            return;
+        }
+
+        const container = document.createElement('div');
+        container.className = 'mermaid-container';
+        mermaidDiv.parentNode.insertBefore(container, mermaidDiv);
+        container.appendChild(mermaidDiv);
+
+        const fullscreenBtn = document.createElement('button');
+        fullscreenBtn.className = 'mermaid-fullscreen-btn' + (darkTheme ? ' dark-theme' : '');
+        fullscreenBtn.setAttribute('aria-label', 'View diagram in fullscreen');
+        fullscreenBtn.textContent = "\u26f6";
+        fullscreenBtn.style.opacity = "50%";
+
+        // Calculate dynamic position based on diagram's margin and padding
+        const diagramStyle = window.getComputedStyle(mermaidDiv);
+        const marginTop = parseFloat(diagramStyle.marginTop) || 0;
+        const marginRight = parseFloat(diagramStyle.marginRight) || 0;
+        const paddingTop = parseFloat(diagramStyle.paddingTop) || 0;
+        const paddingRight = parseFloat(diagramStyle.paddingRight) || 0;
+        fullscreenBtn.style.top = `${marginTop + paddingTop + 4}px`;
+        fullscreenBtn.style.right = `${marginRight + paddingRight + 4}px`;
+
+        fullscreenBtn.addEventListener('click', () => {
+            previousScrollOffset = [window.scrollX, window.scrollY];
+            const clone = mermaidDiv.cloneNode(true);
+            modalContent.innerHTML = '';
+            modalContent.appendChild(clone);
+
+            const svg = clone.querySelector('svg');
+            if (svg) {
+                svg.removeAttribute('width');
+                svg.removeAttribute('height');
+                svg.style.width = '100%';
+                svg.style.height = 'auto';
+                svg.style.maxWidth = '100%';
+                svg.style.display = 'block';
+
+                if (false) {
+                    setTimeout(() => {
+                        const g = svg.querySelector('g');
+                        if (g) {
+                            var svgD3 = d3.select(svg);
+                            svgD3.html("<g class='wrapper'>" + svgD3.html() + "</g>");
+                            var inner = svgD3.select("g");
+                            var zoom = d3.zoom().on("zoom", function(event) {
+                                inner.attr("transform", event.transform);
+                            });
+                            svgD3.call(zoom);
+                        }
+                    }, 100);
+                }
+            }
+
+            modal.classList.add('active');
+            document.body.style.overflow = 'hidden';
+        });
+        container.appendChild(fullscreenBtn);
+    });
+};
+
+
+
+const load = async () => {
+    initStyles();
+
+
+    await runMermaid(true);
+
+    const reRunIfThemeChanges = async () => {
+        const newDarkTheme = isDarkTheme();
+        if (newDarkTheme !== darkTheme) {
+            darkTheme = newDarkTheme;
+            console.log("Theme change detected, re-running mermaid with", darkTheme ? "dark" : "default", "theme");
+            await mermaid.initialize(
+                {...{"startOnLoad": false},
+                ...{ darkMode: darkTheme, theme: darkTheme ? "dark" : "default" },
+                }
+            );
+            await runMermaid(true);
+        }
+    };
+
+    // Update theme classes when theme changes
+    const themeObserver = new MutationObserver(reRunIfThemeChanges);
+    themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme']
+    });
+    themeObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme']
+    });
+};
+
+
+
+
+
+console.log("Initializing mermaid with", darkTheme ? "dark" : "default", "theme");
+mermaid.initialize(
+    {...{"startOnLoad": false},
+    ...{ darkMode: darkTheme, theme: darkTheme ? "dark" : "default" },
+    }
+);
+
+window.addEventListener("load", load);
+window.runMermaid = runMermaid;</script></body>
+</html>
