@@ -18,6 +18,7 @@ extensions = [
     "sphinx.ext.napoleon",  # Support for Google/NumPy style docstrings
     "sphinx.ext.viewcode",  # Add links to source code
     "sphinx.ext.intersphinx",  # Link to other projects' documentation
+    "sphinxcontrib.mermaid",  # Diagrams, drawn in the browser
 ]
 
 # templates_path = ['_templates']

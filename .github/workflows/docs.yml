@@ -18,6 +18,7 @@ jobs:
           uv sync
           uv pip install sphinx
           uv pip install shibuya
+          uv pip install sphinxcontrib-mermaid
 
       - name: Build docs
         run: uv run sphinx-build -b html docs docs/_build/html
