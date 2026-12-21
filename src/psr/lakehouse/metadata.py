@@ -28,6 +28,7 @@ def get_model_name(table_name: str) -> str:
     # A table outside the plan is a 404 whatever the guess; the guess only names it in that message.
     # Special handling for organization/source acronyms that should remain uppercase
     UPPERCASE_PREFIXES = {
+        "psr",
         "ons",
         "ccee",
         "aneel",
