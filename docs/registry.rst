@@ -220,6 +220,98 @@ plant: its units, labelled by their codes, its substation, and the substations i
 .. image:: _static/img/registry_xingo.png
    :alt: Xingó, its six units, the USINA XINGO substation and the five substations its lines reach
 
+Linking to other ONS datasets
+-----------------------------
+
+The registry's codes are the keys ONS's own datasets use, so it translates between them and tells
+you which rows of one dataset go with which of another:
+
+======================  ==================  =========================================================
+Entity kind             Code                Dataset and column
+======================  ==================  =========================================================
+``generator``           ``ons_id``          ``ons_power_plant_hourly_generation.ons_id``, and the
+                                            ``ons_id`` of other plant datasets
+``substation``          ``substation_id``   ``ons_substation.substation_id``, with its coordinates
+``transmission_line``   ``equipment_code``  ``ons_transmission_line.equipment_code``, with its length
+                                            and capacity
+======================  ==================  =========================================================
+
+A plant's generation, by its ``ons_id``:
+
+.. code-block:: python
+
+   plant = reg.get_entities("generator").query("name == 'XINGO'")
+   generation = client.fetch_dataframe(
+       "ons_power_plant_hourly_generation",
+       data_columns=["reference_date", "generation"],
+       filters={"ons_id": plant.ons_id.iloc[0]},
+       start_reference_date="2026-12-01",
+       end_reference_date="2026-12-07",
+   )
+
+Map a plant's connections
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The registry says which substations Xingó's lines reach; ``ons_substation`` says where they are and
+``ons_transmission_line`` how long each line is. Drawn with `plotly <https://plotly.com/python/>`_
+(not a dependency of this package) on an OpenStreetMap background, each line straight from one end
+to the other. The plant itself has no coordinates; its substation, ``USINA XINGO``, stands beside it.
+
+.. code-block:: python
+
+   import plotly.graph_objects as go
+
+   xingo = reg.get_entities("generator").query("name == 'XINGO'")
+   substation = reg.get_relations(xingo.entity_id, "substation_generator").related_id
+   lines = reg.get_relations(substation).query("related_entity_kind == 'transmission_line'").related_id
+   ends = reg.get_relations(lines).query("relation_kind in ['line_from', 'line_to']")
+
+   # The registry's codes are the keys of ONS's datasets: substation_id for coordinates...
+   codes = reg.get_entities("substation").set_index("entity_id").substation_id
+   ends["substation_id"] = ends.related_id.map(codes)
+   places = client.fetch_dataframe(
+       "ons_substation",
+       data_columns=["substation_id", "latitude", "longitude"],
+       filters={"substation_id": ends.substation_id.unique().tolist()},
+   )
+   places.columns = [column.split(".")[-1] for column in places.columns]
+   ends = ends.merge(places, on="substation_id")
+
+   # ...and equipment_code for each line's length.
+   line_codes = reg.get_entities("transmission_line").set_index("entity_id").equipment_code
+   details = client.fetch_dataframe(
+       "ons_transmission_line",
+       data_columns=["equipment_code", "transmission_line_name", "length_km"],
+       filters={"equipment_code": line_codes[lines].tolist()},
+   )
+   details.columns = [column.split(".")[-1] for column in details.columns]
+   ends = ends.merge(details, left_on=ends.entity_id.map(line_codes), right_on="equipment_code")
+
+   fig = go.Figure()
+   for _, line in ends.groupby("entity_id"):
+       fig.add_trace(go.Scattermap(
+           lat=line.latitude, lon=line.longitude, mode="lines", line_width=3,
+           name=f"{' '.join(line.transmission_line_name.iloc[0].split())} - {line.length_km.iloc[0]:.0f} km",
+       ))
+   stations = ends.drop_duplicates("related_id")
+   fig.add_trace(go.Scattermap(
+       lat=stations.latitude, lon=stations.longitude, mode="markers+text", name="Substations",
+       text=stations.related_name, textposition="top right", marker_size=12, marker_color="black",
+   ))
+   fig.update_layout(
+       map_style="carto-positron",
+       map_center={"lat": stations.latitude.mean(), "lon": stations.longitude.mean()},
+       map_zoom=6,
+       legend={"x": 0, "y": 1, "bgcolor": "rgba(255,255,255,0.8)"},
+       margin={"l": 0, "r": 0, "t": 0, "b": 0},
+   )
+   fig.show()
+
+.. raw:: html
+
+   <iframe src="_static/registry_xingo_map.html" title="Map of Xingó and the substations its lines reach"
+           width="100%" height="600" style="border: none"></iframe>
+
 Without loading the registry
 ----------------------------
 
