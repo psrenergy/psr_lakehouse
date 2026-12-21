@@ -348,7 +348,9 @@ class Client:
         for start in pd.date_range(since, until, freq="90D").date:
             end = min(start + timedelta(days=89), until)
             response = connector.get(endpoint, params={"since": start.isoformat(), "until": end.isoformat()})
-            days.extend(response["days"])
+            # The server can answer a day past `until`, which the next call answers again: keep only
+            # the days asked for, so none is out of range or listed twice.
+            days.extend(day for day in response["days"] if start.isoformat() <= day["date"][:10] <= end.isoformat())
 
         df = pd.DataFrame(days, columns=["date", "last_updated_at"])
         # utc=True reads days whose offsets differ across a clock change; tz_convert(None) leaves

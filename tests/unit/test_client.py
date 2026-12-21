@@ -1435,6 +1435,25 @@ class TestLastUpdated:
         assert df.empty
         assert list(df.columns) == ["date", "last_updated_at"]
 
+    @responses.activate
+    def test_last_updated_keeps_only_the_days_asked_for(self):
+        """The server can answer a day past `until`: out of range, and listed again by the next call."""
+        day = {"last_updated_at": "2025-12-19T03:00:00Z"}
+        for days in (["2025-03-31", "2025-04-01"], ["2025-04-01", "2025-04-02", "2025-04-03"]):
+            responses.add(
+                responses.GET,
+                self.URL,
+                json={
+                    "column": "reference_date",
+                    "timezone": "America/Sao_Paulo",
+                    "days": [{"date": f"{d}T00:00:00-03:00", **day} for d in days],
+                },
+            )
+
+        df = psr.lakehouse.client.last_updated("ons_power_plant_hourly_generation", "2025-01-01", "2025-04-02")
+
+        assert df["date"].dt.strftime("%Y-%m-%d").tolist() == ["2025-03-31", "2025-04-01", "2025-04-02"]
+
     def test_last_updated_since_after_until_raises(self):
         with pytest.raises(LakehouseError, match="after 'until'"):
             psr.lakehouse.client.last_updated("ons_power_plant_hourly_generation", "2025-10-31", "2025-10-01")
