@@ -170,23 +170,55 @@ Old names and relations
    history = client.fetch_registry("ons", current_relations_only=False)
    history.relation_table.query("not is_current")   # relations the ONS no longer publishes
 
-As a networkx graph
-~~~~~~~~~~~~~~~~~~~
+Plot an entity's surroundings
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-For path finding, components or drawing, load the registry into
-`networkx <https://networkx.org>`_ (not a dependency of this package):
+The registry loads into `networkx <https://networkx.org>`_, which finds paths and neighbourhoods
+and draws them with matplotlib (neither is a dependency of this package). Here, the Xingó hydro
+plant: its units, labelled by their codes, its substation, and the substations its lines reach.
 
 .. code-block:: python
 
+   import matplotlib.pyplot as plt
    import networkx as nx
 
-   graph = nx.from_pandas_edgelist(
-       reg.relation_table, "parent_id", "child_id", edge_attr="relation_kind", create_using=nx.DiGraph
-   )
-   nx.set_node_attributes(graph, reg.get_entities().set_index("entity_id")[["entity_kind", "name"]].to_dict("index"))
+   entities = reg.get_entities().set_index("entity_id")
 
-   graph.nodes[1234]                # {"entity_kind": ..., "name": ...}
-   list(graph.predecessors(1234))   # its parents: plant set, owner, operator...
+   # Plants, their units and substations, and the lines between substations. Not owners or
+   # plant sets: through them, a plant reaches every generator of its company or set.
+   kinds = ["generator_generator_unit", "substation_generator", "line_from", "line_to"]
+   relations = reg.relation_table[reg.relation_table.relation_kind.isin(kinds)]
+   graph = nx.from_pandas_edgelist(relations, "parent_id", "child_id")
+
+   xingo = entities.query("entity_kind == 'generator' and name == 'XINGO'").index[0]
+   # Three hops: its units and substation, that substation's lines, the substations at their other end.
+   around = entities.loc[list(nx.ego_graph(graph, xingo, radius=3))]
+
+   colors = {"generator": "tab:green", "generator_unit": "yellowgreen", "substation": "tab:blue", "transmission_line": "lightgray"}
+   units = around.entity_kind == "generator_unit"
+   lines = around.entity_kind == "transmission_line"
+   labels = around.equipment_code.where(units, around.name)[~lines]
+
+   subgraph = graph.subgraph(around.index)
+   fig, ax = plt.subplots(figsize=(10, 7))
+   nx.draw_networkx(
+       subgraph,
+       nx.spring_layout(subgraph, seed=7),
+       ax=ax,
+       nodelist=list(around.index),
+       node_color=around.entity_kind.map(colors).tolist(),
+       node_size=lines.map({True: 60, False: 500}).tolist(),
+       labels=labels.to_dict(),
+       font_size=8,
+   )
+   ax.legend(handles=[plt.Line2D([], [], marker="o", ls="", color=c, label=k) for k, c in colors.items()], loc="lower left")
+   ax.set_title("Xingó: its units, its substation and the substations its lines reach")
+   ax.margins(0.1)
+   ax.axis("off")
+   plt.show()
+
+.. image:: _static/img/registry_xingo.png
+   :alt: Xingó, its six units, the USINA XINGO substation and the five substations its lines reach
 
 Without loading the registry
 ----------------------------
