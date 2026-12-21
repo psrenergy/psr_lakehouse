@@ -14,29 +14,41 @@ the ONS), so everything after is local, except old names, which ``fetch_names()`
 The ONS registry
 ----------------
 
-Seen from a generator, as ``get_relations()`` sees an entity, the registry is a tree. Each box is
-an entity kind and each branch a relation kind. An arrow leads to a child, such as a generator's
-units or a substation's lines; a plain line leads to a parent, such as the plant set, reservoir,
-substation or company an entity belongs to. Companies and substations appear once for each branch
-they hang off.
+Each box is an entity kind and each arrow a relation kind, drawn from the relation's parent to its
+child: a company owns a generator, a plant set holds it, a generator has units. It is drawn around a
+generator, so a company or a substation appears once for each relation it has.
 
 .. mermaid::
    :align: center
 
    flowchart LR
-       G[generator]
-       G -->|generator_generator_unit| GU[generator_unit]
-       G ---|plant_set_member| PS[plant_set]
-       PS ---|substation_plant_set| S1[substation]
-       PS ---|operator| C1[company]
-       G ---|small_plant_group_member| SPG[small_plant_group]
-       G ---|reservoir_generator| R[reservoir]
-       R ---|equivalent_reservoir_member| ER[equivalent_reservoir]
-       G ---|substation_generator| S2[substation]
+       C1[company] -->|owner, operator| G[generator]
+       PS[plant_set] -->|plant_set_member| G
+       C2[company] -->|operator| PS
+       S1[substation] -->|substation_plant_set| PS
+       SPG[small_plant_group] -->|small_plant_group_member| G
+       ER[equivalent_reservoir] -->|equivalent_reservoir_member| R[reservoir]
+       R -->|reservoir_generator| G
+       C3[company] -->|owner| S2[substation]
+       S2 -->|substation_generator| G
        S2 -->|line_from, line_to| TL[transmission_line]
-       TL ---|owner| C2[company]
-       S2 ---|owner| C3[company]
-       G ---|owner, operator| C4[company]
+       C4[company] -->|owner| TL
+       G -->|generator_generator_unit| GU[generator_unit]
+
+       classDef company fill:#e5e7eb,stroke:#6b7280,color:#111
+       classDef group fill:#fde68a,stroke:#b45309,color:#111
+       classDef water fill:#a5f3fc,stroke:#0e7490,color:#111
+       classDef substation fill:#bfdbfe,stroke:#1d4ed8,color:#111
+       classDef line fill:#f3f4f6,stroke:#9ca3af,color:#111
+       classDef generator fill:#86efac,stroke:#15803d,color:#111,font-weight:bold
+       classDef unit fill:#d9f99d,stroke:#65a30d,color:#111
+       class C1,C2,C3,C4 company
+       class PS,SPG group
+       class ER,R water
+       class S1,S2 substation
+       class TL line
+       class G generator
+       class GU unit
 
 A transmission line has two relations to substations, one for each end: ``line_from`` and
 ``line_to``.
